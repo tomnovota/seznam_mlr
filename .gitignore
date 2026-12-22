@@ -1,0 +1,27 @@
+# Environment
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Data: never committed (the repo will be public). See data/README.md
+data/*
+!data/README.md
+
+# Build output
+submission/*.zip
+
+# Secrets / local settings
+.env
+.claude/settings.local.json
+
+# OS / editor
+.DS_Store
+.vscode/
+
+# Notebooks: commit the paired .py (jupytext); .ipynb outputs could leak data
+notebooks/**/*.ipynb
