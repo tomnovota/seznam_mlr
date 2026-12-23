@@ -242,7 +242,10 @@ for b in BIDDERS:  # does the CTR model use the bid? (it shouldn't)
 # the logit scale). Without the bidder dummies, R² is 0.782. The bidder adds an effect beyond
 # feature_1 (B +0.53, C −0.19 vs A), and within-bidder feature_1 then matters less (coefficient
 # 0.27 vs 0.76). feature_2 enters with ≈ 4.0 in both. prob does not depend on the bid (|ρ| ≤ 0.02).
-# For Part 3 this means that `click` was very likely generated from these same inputs, so a
+# **Update (Part 2.1, N03 §2.1.2):** with a separate feature_1 slope per bidder the fit is exact:
+# prob = σ(−10 + 4·feature_2 + w·feature_1), w = A 0.2, B 0.5, C 0.1. The "bidder effect" above is
+# that per-bidder weight seen through a common-slope model.
+# # For Part 3 this means that `click` was very likely generated from these same inputs, so a
 # logistic model on feature_1, feature_2 and bidder is a natural baseline. This is a hint, not a
 # conclusion.
 

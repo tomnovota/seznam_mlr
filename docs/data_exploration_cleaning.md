@@ -59,6 +59,7 @@ the notebooks.
 | F2 | `feature_1` is a **per-bidder level + Gaussian-looking noise**, stable over time. | means A 1.00, B 2.00, C 1.50, std ≈ 0.10; bidder explains R² = 0.943; \|ρ\| with time and feature_2 < 0.05; Shapiro p ≥ 0.12 | N01 §3 |
 | F3 | feature_1 is unrelated to the bid. | \|Spearman\| ≤ 0.043, p ≥ 0.2 | N01 §3 |
 | F4 | **`prob` is almost exactly a logistic function** of feature_1, feature_2 and the bidder. | logit(prob) ~ f1 + f2 + bidder: R² = 0.9987 (resid. std 0.017); without bidder R² = 0.782; feature_2 coefficient ≈ 4.0; prob doesn't depend on the bid (\|ρ\| ≤ 0.02) | N01 §4 |
+| F4′ | **Refined in Part 2.1: `prob` is an exact formula**, σ(−10 + 4·feature_2 + w·feature_1) with w = A 0.2, B 0.5, C 0.1. There is no separate bidder effect: the bidder dummies in F4 stood in for the per-bidder weight of feature_1. | max \|prob − formula\| = 3e-16 | N03 §2.1.2 (R10, R16) |
 | F5 | At most one click per auction (only the displayed ad can be clicked). | train 380 auctions with 1 click, 620 with 0; test 28 / 72 | N01 §5 |
 | F6 | **Clicks go to the top online bid (bid × prob)**, not the top raw bid: the data were produced by online allocation. | 380 / 380 clicks on the top online bid, 192 / 380 on the top raw bid; no ties in the online bid | N01 §6 |
 | F7 | **`prob` is well calibrated on the displayed ads.** | mean prob 0.378 vs click rate 0.380; per bidder A 0.255/0.252, B 0.430/0.435, C 0.253/0.247 (all within the 95 % CI) | N01 §6 |
@@ -66,7 +67,11 @@ the notebooks.
 | F9 | **The test features are ×10 the train scale.** | see §5 | N01 §7 |
 
 Working hypotheses for Part 2.1, still to be argued there: feature_2 is a time-of-day / traffic
-context factor; feature_1 is an ad quality or relevance score.
+context factor; feature_1 is an ad quality or relevance score. **Update (N03 §2.1):** both
+confirmed as readings of the data. feature_2 is an impression/context factor whose effect on clicks
+is also confirmed by the real clicks. feature_1 is an ad-quality signal with an advertiser-specific
+weight, so feature_1 alone is not comparable across advertisers. The exact formula (F4′) suggests
+simulated data.
 
 ## 5. The test feature scale (×10): evidence (R6)
 

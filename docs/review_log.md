@@ -100,6 +100,9 @@ Template:
 - Observation: `feature_2` has a single unique value per auction_id; `feature_1` varies by bidder.
 - Why it matters: it hints that feature_2 is a context or page factor and feature_1 is an
   ad-specific factor. To be investigated, not assumed.
+- Result 2026-12-23 (N03 §2.1): confirmed and interpreted. feature_2 = an impression/context
+  factor (auction explains 100 % of its variance, unrelated to bids); feature_1 = an ad-quality
+  signal (bidder explains 94 %). See R16 for the exact prob formula.
 - Decision:
 
 ### R6 — Test features are on a ~10× larger scale than train (possible trap)
@@ -233,6 +236,11 @@ Template:
   but it doesn't generalize to new ones). (b) `prob` is a strong reference model: our model should
   be compared with it on the same displayed rows. (c) We could even fit the click model to imitate
   `prob`, but the assignment asks for `click` as the target.
+- Update 2026-12-23 (N03 §2.1.2): **refined**. There is no separate bidder effect: prob is exactly
+  σ(−10 + 4·f2 + w_bidder·f1) with w = A 0.2, B 0.5, C 0.1. The common-slope model's bidder
+  dummies (B +0.53, C −0.19) were the per-bidder f1 weight in disguise. The wording of F4 in
+  `data_exploration_cleaning.md` ("the bidder adds an effect beyond feature_1") is superseded;
+  see R16.
 - Decision:
 
 ### R11 — Part 1 "winners" are not the ads that were actually displayed
@@ -259,4 +267,63 @@ Template:
   `to_string`) and also attach a CSV in the zip; (b) summary + CSV only; (c) summary + per-auction
   plot (1.6 already plots every price).
 - Recommendation: (a) for the zip, keep the summary in the public repo version.
+- Decision:
+
+### R13 — Bid units: per click (Part 2) vs per auction (Part 1)
+- Status: open
+- Raised: 2026-12-23, session 4 (Part 2 kickoff, reading the text; nothing computed)
+- Where: Part 1.3 vs Part 2.5
+- Observation: Part 2 says advertisers pay only on a click, and ranks by bid × prob. So the bid is
+  a price **per click** (CPC). Part 1 treats the same bids as a payment per auction.
+- Why it matters: the Part 1 revenue (16,165) and the Part 2 revenue are in different units
+  (per-impression vs per-click charging). Comparing them directly would be a mistake. Part 1 is
+  best read as a stylised model where every displayed ad pays.
+- Options: state the difference and don't compare the totals / compare only on a like-for-like
+  basis (e.g. Part 2 expected revenue vs Part 1 with prices × prob).
+- Decision:
+
+### R14 — Online price: reading of "second-ranked" and the edge cases
+- Status: open
+- Raised: 2026-12-23, session 4 (Part 2 kickoff; nothing computed)
+- Where: Part 2.4; translator note T5
+- Observation: the rule is price per click = p.p.₂ / p.p.₁ × bid₂ = (online bid₂) / p.p.₁, with
+  "first/second" read as the ranking by online bid. Only under that reading does the price stay
+  ≤ the winner's bid and is the winner's own bid irrelevant (which the text points out). The text
+  doesn't cover a single bidder (no second-ranked) or ties in the online bid (N01 §6 found none in
+  train).
+- Options: single bidder → price 0 per click, consistent with R4 (main) / mention a reserve.
+- Decision:
+
+### R15 — Part 2.5 revenue: realized or expected?
+- Status: open
+- Raised: 2026-12-23, session 4 (Part 2 kickoff; nothing computed)
+- Where: Part 2.5; translator note T6
+- Observation: the winner pays only when clicked, and the data hold the actual clicks. Realized
+  revenue = Σ price × click. Expected revenue = Σ price × prob₁, which equals Σ (second-highest
+  online bid). Observed clicks are valid here only because our computed winner is the ad that was
+  actually displayed (380/380 clicks on the top online bid, N01 §6).
+- Options: realized as the main answer (it is "the revenue from the auctions") + expected as a
+  check with an uncertainty band / expected only.
+- Decision:
+
+### R16 — `prob` is an exact, round formula: the data look simulated
+- Status: open
+- Raised: 2026-12-23, session 4 (N03 §2.1.2)
+- Where: Part 2.1, Part 3
+- Observation: logit(prob) = −10 + 4·feature_2 + w·feature_1 with w = A 0.2, B 0.5, C 0.1,
+  exactly (max |prob − formula| 3e-16). On the displayed ads, with logit(prob) as an offset, the
+  factors add nothing to explain clicks (LR p = 0.93), so clicks look like Bernoulli(prob) draws
+  (limited power: 380 clicks; displayed sample only).
+- Why it matters:
+  - 2.1: the factor "meanings" are readings of a simulation. Say so instead of claiming a
+    real-world identity. feature_1 alone isn't comparable across advertisers (C: higher f1 than A,
+    lower effect).
+  - Part 3: the true model is very likely logistic with a bidder × feature_1 interaction. A model
+    on `click` can at best approach `prob`, which is the natural benchmark (its log-loss is close
+    to the irreducible error). With 1,000 displayed ads, the per-bidder f1 slopes will be poorly
+    identified. Whether to fit on all rows or only displayed ones is still R3.
+  - R6: the formula gives another check of the test scale (raw ×10 features would push prob to
+    ≈ 1). It is conditional on the same model producing the test data. To be done in Part 3.
+- Options: say openly in the submission that the formula was recovered (shows rigour) / only
+  report "prob ≈ logistic" without the exact constants.
 - Decision:
