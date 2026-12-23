@@ -29,6 +29,10 @@ Template:
 - Why it matters: "What error can be expected in production?" Evaluation on the test set means
   predicting the *past*. A validation scheme that respects time may also be needed.
 - Options: random CV only / time-based split / both, with a discussion.
+- Update 2026-12-23 (N02 §1.6): test + train auctions sit on a regular clock, gaps 78–79 s (mean
+  78.56 s), matching 1,100 auctions over 24 h (78.55 s). Supports one continuous, simulated day
+  with test = 00:00–02:09. Prices show no trend over the train day (Spearman with time 0.017,
+  p = 0.59), which matters for whether the "past" test period is representative.
 - Decision:
 
 ### R2 — `features_test.csv` contains a `click` column
@@ -82,6 +86,12 @@ Template:
 - Decision (user, 2026-12-23): **include** the reserve-price what-if in the submission (Part 1.3:
   revenue as a function of r, Seznam's view; caveat that bids are correlated, so Myerson is only
   approximate).
+- Result 2026-12-23 (N02 §1.3): revenue 16,165 at r = 0; best in-sample r = 4 (16,320, +0.96 %);
+  below the r = 0 level from r = 7. At r = 2 the gain is exactly 84 = 42 single-bidder auctions ×
+  2. At r = 4 the whole net gain comes from single-bidder auctions (+160); auctions with ≥ 2
+  bidders net −5 (gain +25, loss −30). Assumes bids don't react to r and the seller values an unsold slot at 0.
+- Note for the user: "revenue without single-bidder auctions" equals the total (they pay 0), so
+  the informative variant is the mean price per auction (16.17 over all vs 16.87 over the 958).
 
 ### R5 — `feature_2` is constant within an auction
 - Status: open
@@ -156,6 +166,9 @@ Template:
   - Recommendation: (a) as the main answer + (b) as a robustness check (mean ± sd) + a sentence on (c).
 - Decision (user, 2026-12-23): **(a) fractional 1/k as the main answer**, (b) seeded random
   tie-break as a robustness check (mean ± sd over seeds), and a note on the (c) `idxmax` trap.
+- Result 2026-12-23 (N02 §1.1): win % A 35.8, B 26.2, C 38.0. Random tie-break over 1,000 seeds:
+  same means within 0.02 pp, sd 0.39–0.48 pp; C > A in 997 seeds (A = C once, A > C twice), B
+  last in all. `idxmax` gives A 40.3, B 25.4, C 34.3: A and C swap.
 
 ### R8 — Clicks in train go only to the online-bid winner
 - Status: open
@@ -193,7 +206,21 @@ Template:
   - regression log(bid) ~ auction fixed effect + bidder effect, which gives "X bids p % more than Y
     in the same auction".
   Report the naive per-bidder means too (A 17.66, B 17.86, C 18.22; N00 §3), with the caveat.
-- Decision:
+- Decision (user, 2026-12-23): main measure = log(bid) ~ auction FE + bidder, clustered by
+  auction; checks = level model, all-three auctions, pairwise; naive means for contrast.
+- Result 2026-12-23 (N02 §1.5): within the same auction B bids −5.0 % vs A (95 % CI −8.1, −1.9)
+  and C bids +7.7 % more than B (CI 4.2, 11.2); C vs A +2.2 % (CI −0.8, 5.4; p = 0.15). The level
+  model, the 683 all-three auctions (mean rank C 1.91, A 1.97, B 2.12) and the pairwise checks
+  agree. **B lowest; C highest but not significantly above A.** The naive means rank B second:
+  the selection effect reverses B and A. B's gap is near zero in the cheapest quintile (−0.8 %)
+  and −2.6 % to −5.7 % in Q2–Q5.
+- Open angles for the user to judge:
+  - bid = WTP assumes truthful bidding (dominant in one-shot second price; budgets or pacing could
+    break it);
+  - the within-auction comparison conditions on taking part; reading B's absence as low WTP
+    points the same way;
+  - if bids are per click (usual in ads, and Part 2's bid × prob suggests it), this ranks WTP per
+    click, not per impression.
 
 ### R10 — `prob` ≈ a logistic function of feature_1, feature_2, bidder; calibrated on displayed ads
 - Status: open
@@ -218,4 +245,18 @@ Template:
 - Why it matters: Part 1 is a stylised, bid-only view; the "real" historical allocation is Part 2's.
   Most likely intended as a didactic contrast (2.3 asks how the shares change), not a contradiction.
   Worth one sentence in the submission, so the interviewers see it was noticed.
+- 2026-12-23: a note is in N02 (result 1.1). Please confirm the wording.
+- Decision:
+
+### R12 — Show all 1,000 per-auction prices in the submission (1.2)?
+- Status: open
+- Raised: 2026-12-23, session 3 (Part 1 wrap-up)
+- Where: Part 1.2; `notebooks/02_part1_auctions.py`; submission notebook
+- Observation: 1.2 asks for the price in *each* auction. N02 shows a summary, three example
+  auctions, and saves all prices to `data/processed/part1_prices.csv` (git-ignored). The public
+  repo rule forbids long raw dumps in committed notebooks, but the submission zip is private.
+- Options: (a) in the submission notebook, print the full price table (or a scrollable
+  `to_string`) and also attach a CSV in the zip; (b) summary + CSV only; (c) summary + per-auction
+  plot (1.6 already plots every price).
+- Recommendation: (a) for the zip, keep the summary in the public repo version.
 - Decision:

@@ -83,3 +83,40 @@ Template:
 5. Notebook `notebooks/02_part1_auctions.py`, covering 1.1–1.6 in order.
 Facts to reuse (N00): 42 single-bidder auctions, 108 top ties (97 two-way, 11 three-way), bids
 whole numbers 1–122, ~log-normal, within-auction correlation 0.85–0.89, B skips cheap auctions.
+
+## 2026-12-23 — Session 3: Part 1 (auctions)
+- Tool / AI: Claude Code (Opus 5.5) in VS Code
+- Goal: implement the auction mechanics and answer Part 1 (1.1–1.6).
+- Done:
+  - `src/seznam_mlr/auction.py`: scalar reference `second_price`, vectorised `run_auctions`
+    (winners with 1/k tie shares, price, optional reserve), `random_tiebreak`. 14 new tests in
+    `tests/test_auction.py`, incl. scalar vs vectorised agreement on 500 random auctions (22 tests
+    pass). Committed as `09f1771`.
+  - Notebook `02_part1_auctions.py` covering 1.1–1.6, each section with checks and a "Result"
+    text; per-auction prices saved to `data/processed/part1_prices.csv`.
+  - Final audit: every number in the result texts checked against the executed outputs.
+- Results (all N02):
+  - 1.1 win % C 38.0, A 35.8, B 26.2 (1/k ties); random tie-break same within 0.02 pp, C > A in
+    997/1,000 seeds; `idxmax` would swap A and C (40.3 vs 34.3).
+  - 1.2 median price 13, mean 16.17, range 0–103; winner pays 78.6 % of its bid (≥ 2 bidders).
+  - 1.3 revenue 16,165. Reserve what-if: best in-sample r = 4 (+0.96 %), net gain entirely from
+    single-bidder auctions; below r = 0 revenue from r = 7.
+  - 1.4 4.2 % point mass at 0 + log-normal (σ 0.727, median 13.0); ΔAIC to gamma 64; binned χ²
+    p 0.68–0.77 (others rejected).
+  - 1.5 within the same auction B −5.0 % vs A, C +7.7 % vs B, C vs A +2.2 % (p 0.15): B lowest,
+    C highest but not significantly above A. Naive means (B 2nd) are biased by B's selective entry.
+  - 1.6 no trend (Spearman with time 0.017, p 0.59), no lag-1 correlation, no link to feature_2;
+    auctions on a 78–79 s clock (1,100 over 24 h).
+- Decisions (and why): R9 decided (within-auction log-bid regression, clustered by auction, with
+  checks) because B's participation is selective. Reserve r grid on whole numbers (bids are
+  integers). Distribution fitted on ≥ 2-bidder prices, χ² on binned counts (prices are integers,
+  so KS is invalid).
+- Corrections made during the session: reserve "loses above r ≈ 6" → below r = 0 level from
+  r = 7; ranking stability 998 → 997 seeds; rolling median range 9–16 → 8–17; "B 8 % less than
+  C" → "C 7.7 % more than B"; B's gap not present in every quintile (Q1 −0.8 %); χ² p 0.72 → 0.77.
+- Open items → review_log: R11 (confirm wording), R12 (full price list in the submission), plus
+  the Part 2/3 items R1–R3, R5, R6, R8, R10.
+- Next step (proposed, not yet decided): Part 2 (online auctions, bid × prob), starting with the
+  join of bids and features and the online winner/price definition (second price in bid × prob
+  units → price per click = next score / own prob).
+
