@@ -208,4 +208,23 @@ whole numbers 1–122, ~log-normal, within-auction correlation 0.85–0.89, B sk
   and done: GBM tuned in nested CV (chose depth 1), folds stratified by bidder × click. M3 now
   also best on log-loss (0.640); calibration slope 0.97; M6 λ poorly determined (0.3 vs 3).
 - Decisions: R1, R2, R3, R6, R8, R10, R18, R20 (M3), R21 decided (user).
-- Next step: Part 3.2 (predict on test, expected revenue, with R19 check).
+- Part 3.1 committed (c4d300b).
+- Part 3.2 (N04 §3.2): M3 on test (÷10): mean p̂ A 0.152, B 0.294, C 0.143; vs formula MAE
+  0.013, systematic −0.012…−0.013 (test at the sparse low end of feature_2). Predictions saved to
+  `data/processed/part3_test_predictions.csv`. **Expected total revenue 301.5** (26.2 expected
+  clicks; 5 single-bidder auctions at 0); sd model 50.0 (95 % 210.9–406.3), clicks 65.7,
+  combined 82.6. Checks: valued with formula 316.7; historical expected 326.7, realized 319.2;
+  same winner as historical in 99/100. R19: no optimism (self-valuation −3.0 % on average).
+  3.1.6 production-error text extended (systematic error in thin input regions).
+- Test-set role discussed (R22): test = required application (3.2) + out-of-period stress test;
+  headline production error from a temporal holdout inside train (pipeline rerun on 02:10–19:37,
+  scored on 19:38–23:59). Result: the past-only pipeline picks M1 (feature_2 slope not
+  identified on the narrow daytime range: 2.36, CI −0.86–5.58); in the evening M1 over-predicts
+  clicks by 56 %, feature_2 models by ≈ 30 %. Production error framed as two regimes (inside vs
+  outside the training range). GBM best on the holdout, unexplained (R22).
+- Nested random CV (whole pipeline per outer fold, 5 folds): excess 0.004 (se 0.002), Σ p̂ /
+  clicks 1.000 vs temporal 0.058 / 1.56; **all 5 folds choose M2**, not M3 (calibration check
+  loses power at 800 rows; pooled C 46.1 vs 35, z −2.01) → R23 (selection rule unstable), open.
+  R19, R22 decided.
+- Next step: decide R23 (recommended: advertiser term as a design requirement, rerun nested CV);
+  then the submission notebook in a new session (R12, R16 open).

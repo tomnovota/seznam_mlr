@@ -415,7 +415,7 @@ Template:
 - Decision: (user, 2026-12-24, session 5) unweighted fit on displayed ads with per-bidder terms; reweighting as a check; error on losers measured against prob; exploration named as the production remedy. Result (N04 §3.1.5): reweighting changes little (B 0.848 → 0.851, f2 4.51 → 4.92) and makes the error vs prob slightly worse (0.009 → 0.011): no sign of misspecification.
 
 ### R19 — 3.2.2 expected revenue under our own model may be optimistic
-- Status: open
+- Status: decided
 - Raised: 2026-12-24, session 5 (Part 3 kickoff; nothing computed)
 - Where: Part 3.2.2
 - Observation (background reasoning): expected revenue = Σ second-highest bid × p̂. Ranking by
@@ -423,7 +423,13 @@ Template:
   computed with our own p̂ can sit above the revenue the same allocation would earn.
 - Options: report it with this caveat; check it against the formula prob on test (÷10, valid if
   R6 holds) and against realized revenue where our winner equals the historically displayed ad.
-- Decision:
+- Result 2026-12-24 (N04 §3.2.3): no optimism. Valued with the formula prob (÷10), our auctions
+  earn 316.7 vs our self-valuation 301.5 (−4.8 %); over 1,000 bootstrap refits the
+  self-valuation is on average −3.0 % below, above it in only 37 % of refits. Cause: systematic
+  under-prediction at the low, sparse end of feature_2 where the test sits (p̂ − formula ≈
+  −0.013 in every bin; 52 % of test rows below the train 5th percentile). Our winner equals the
+  historical one in 99/100 auctions, so the curse has little room.
+- Decision (user, 2026-12-24): report as is (no optimism; under-prediction at low feature_2 explained in N04 §3.2.1, §3.2.3).
 
 ### R20 — Model selection: criteria, and a rule revised after a first run
 - Status: decided
@@ -465,3 +471,55 @@ Template:
 - Decision (user, 2026-12-24): (a) GBM tuned by nested inner 3-fold CV (depth, learning rate,
   leaf size); (b) folds stratified by bidder × click (outer and inner); (c) stated as an
   assumption. Done in N04; M3 still chosen (R20).
+
+### R22 — Role of the test set in "error in production"
+- Status: decided
+- Raised: 2026-12-24, session 5 (user question after Part 3.2)
+- Where: Part 3.1 (production error), Part 3.2; N04 §3.1.6, §3.2
+- Observation: the test set is required for 3.2 (application). As an *evaluation* set it is weak:
+  100 auctions / 28 clicks; it precedes train in time; night hours only, at the sparse low end
+  of feature_2 (52 % of rows below the train 5th percentile); scoring it needs the ÷10 rescale
+  and the formula to reconstruct the displayed ad. It did reveal a systematic p̂ bias of ≈ −0.013
+  at low feature_2 that CV inside the train hours cannot show.
+- Options: (1) temporal holdout inside train (select + fit on the first ≈ 80 % of the day, score
+  the last ≈ 20 % once) as the headline production error; CV + bootstrap supporting; test
+  reframed as required application + out-of-period stress test. (2) forward-chaining CV.
+  (3) keep, reword only. Also: in production, refit on train + test before deploying.
+- Recommendation: (1).
+- Decision (user, 2026-12-24): (1).
+- Result 2026-12-24 (N04 §3.1.6): past 02:10–19:37 (800 ads), future 19:38–23:59 (200 ads, 53
+  clicks). The future reaches below the past feature_2 range (64 of 200 ads below 2.059). On the
+  past alone the slope is not identified (2.36, CI −0.86–5.58) and the pipeline picks **M1**
+  (bidder only). In the future M1 over-predicts clicks by 56 % (excess log-loss 0.058); feature_2
+  models by ≈ 30 % (excess 0.015–0.019); prob stays within noise. So the holdout measures the
+  "outside the training range" regime; CV measures "inside". The notebook now frames the
+  production error as these two regimes.
+- For the user to judge: (a) is the two-regime framing right, or should the holdout stay the
+  single headline? (b) GBM is the best model on this holdout (log-loss 0.549, Σ p̂ / clicks 1.04)
+  although weakest in CV; not explained, not acted on (53 clicks, one split).
+- Decision (user, 2026-12-24): include all insights, two-regime framing; GBM oddity noted, not
+  investigated. Added nested random CV (whole pipeline in each outer fold) as the
+  "inside the range" counterpart (N04 §3.1.6a): excess 0.004 vs 0.058 (temporal).
+
+### R23 — The selection rule is unstable: on 80 % subsets it picks M2, not M3
+- Status: open
+- Raised: 2026-12-24, session 5 (N04 §3.1.6a, nested random CV)
+- Where: Part 3.1; selection rule of §3.1.2
+- Observation: in all 5 outer folds (800 rows each) the rule picks M2 (f1 + f2, no bidder): with
+  fewer rows the per-advertiser calibration check (|z| < 2) has less power and M2's C miss stays
+  under 2. Pooled nested predictions: C over-predicted 46.1 vs 35 clicks (z = −2.01). On the full
+  1,000 rows M2 fails at z = −2.01 and M3 is chosen. On the temporal past the rule picks M1.
+- Why it matters: the final choice (M3) depends on a borderline threshold; an interviewer can
+  show the procedure flips. M3 is backed by the verification vs prob (M2 192 changed winners vs
+  27) and by structure, but not reliably by the rule.
+- Options:
+  (a) keep M3, report the instability openly (current text);
+  (b) make advertiser terms a design requirement (an auction model that ranks advertisers needs
+      an advertiser-level term; standard practice: advertiser/campaign IDs are always features),
+      i.e. candidates M1, M3–M6 + GBM; re-run nested CV to show the choice is then stable;
+  (c) replace the |z| < 2 calibration check by a different criterion (e.g. a per-advertiser
+      log-loss comparison).
+- Recommendation: (b) with the instability reported, as it is a domain reason, not a threshold;
+  then rerun the nested CV to confirm stability. Said openly as a change after seeing the result.
+- Decision:
+
