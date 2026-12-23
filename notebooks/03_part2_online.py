@@ -32,6 +32,7 @@ import statsmodels.formula.api as smf
 from scipy import stats
 from scipy.special import expit, logit
 
+from seznam_mlr.auction import run_auctions, run_online_auctions
 from seznam_mlr.data import BIDDERS, bids_to_long, join_bids_features, load_bids, load_features
 
 pd.set_option("display.width", 120)
@@ -385,3 +386,138 @@ pd.DataFrame(cf_rows).set_index("part removed")
 # Caveat: these are readings of the data. The **exact, round formula** for prob (−10, 4, 0.2 /
 # 0.5 / 0.1) strongly suggests that the data are simulated, so the labels "quality" and "context"
 # describe the role of each factor, not a measured real-world quantity.
+
+# %% [markdown]
+# ## 2.2 Join with the bids; online bid
+#
+# The join (one row per auction × participating bidder) was built at the top with
+# `join_bids_features`, which checks the 1:1 match and the equal times. The online bid is
+# bid × prob: the price per click times the chance of a click, i.e. **the expected payment per
+# impression if that ad were shown and charged its own bid**. (Already used in 2.1.3 to find the
+# displayed ad.)
+
+# %%
+j["online_bid"] = j["bid"] * j["prob"]
+assert j["online_bid"].notna().all() and (j["online_bid"] > 0).all()
+print(f"rows: {len(j)} (= 2,641 bids = 2,641 feature rows, N01 §6)")
+print(
+    j.groupby("bidder_id")[["bid", "prob", "online_bid"]]
+    .agg(["mean", "median"])
+    .round(3)
+    .to_string()
+)
+j[["auction_id", "bidder_id", "bid", "prob", "online_bid", "click"]].head(6)
+
+# %% [markdown]
+# **Finding.** The three bidders bid alike per click (mean bid 17.7–18.2, N00 §3), but B's ads are
+# about 1.7× as likely to be clicked, so B's online bids are much higher. The table above gives the
+# exact means.
+#
+# ## 2.3 Winner by online bid; change against Part 1
+#
+# Wide tables (one row per auction, a column per bidder) of bids and probs go into
+# `run_online_auctions` (tested in `tests/test_auction.py`). Part 1 is recomputed on the same
+# auctions with `run_auctions` (1/k ties, as in N02).
+
+# %%
+bids_w = j.pivot(index="auction_id", columns="bidder_id", values="bid")[list(BIDDERS)]
+probs_w = j.pivot(index="auction_id", columns="bidder_id", values="prob")[list(BIDDERS)]
+assert bids_w.equals(bids.set_index("auction_id")[list(BIDDERS)])  # pivot = original wide bids
+
+online = run_online_auctions(bids_w, probs_w)
+part1 = run_auctions(bids_w)
+win_cols = [f"win_{b}" for b in BIDDERS]
+
+# Checks: no ties in the online score (N01 §6); every click went to our online winner.
+assert (online["n_tied"] == 1).all()
+online_winner = online[win_cols].idxmax(axis=1).str.removeprefix("win_")
+clicked_by = j[j["click"] == 1].set_index("auction_id")["bidder_id"]
+assert (online_winner.loc[clicked_by.index] == clicked_by).all()
+print(f"clicks on our online winner: {len(clicked_by)} / {len(clicked_by)}")
+
+shares = pd.DataFrame(
+    {
+        "Part 1: by bid (%)": 100 * part1[win_cols].mean().to_numpy(),
+        "Part 2: by bid × prob (%)": 100 * online[win_cols].mean().to_numpy(),
+    },
+    index=list(BIDDERS),
+)
+shares["change (pp)"] = shares.iloc[:, 1] - shares.iloc[:, 0]
+shares["mean prob"] = j.groupby("bidder_id")["prob"].mean()
+shares["auctions taken part in"] = j["bidder_id"].value_counts()
+shares
+
+# %% [markdown]
+# Who took whose wins? Rows: the Part 1 winner (ties split 1/k), columns: the online winner. The
+# off-diagonal cells are auctions that changed hands.
+
+# %%
+flow = pd.DataFrame(
+    part1[win_cols].to_numpy().T @ online[win_cols].to_numpy(),
+    index=[f"Part 1: {b}" for b in BIDDERS],
+    columns=[f"online: {b}" for b in BIDDERS],
+)
+changed = len(online) - np.trace(flow.to_numpy())
+print(
+    f"auctions with a different winner (ties counted fractionally): {changed:.1f} of {len(online)}"
+)
+
+# How much lower a bid can win: the online winner's bid relative to the top bid, where they differ
+top_bid = bids_w.max(axis=1)
+winner_bid = (bids_w * online[win_cols].to_numpy()).sum(axis=1)
+lower = winner_bid < top_bid
+print(
+    f"online winner bid less than the top bid in {lower.sum()} auctions; "
+    f"its bid / top bid there: median {(winner_bid / top_bid)[lower].median():.2f}, "
+    f"min {(winner_bid / top_bid)[lower].min():.2f}"
+)
+flow.round(1)
+
+# %% [markdown]
+# **What causes the difference?** The two rankings use the same auctions and the same bids, so
+# selective entry (B skips cheap auctions, N00 §2) affects both alike. The only new input is
+# `prob`. Section 2.1 split it into an advertiser-level quality term (w · mean feature_1), the
+# within-advertiser variation of feature_1, and the context term 4·feature_2. Recompute the online
+# shares with each term replaced by its overall mean: the term whose removal brings the shares
+# back to Part 1 is the cause.
+
+
+# %%
+def online_shares(p: pd.Series) -> pd.Series:
+    """Online win shares (%) for row-level probabilities p (aligned with j)."""
+    pw = j.assign(p=p).pivot(index="auction_id", columns="bidder_id", values="p")[list(BIDDERS)]
+    res = run_online_auctions(bids_w, pw)
+    return 100 * res[win_cols].mean().rename(lambda c: c.removeprefix("win_"))
+
+
+cause = pd.DataFrame(
+    {"Part 1 (bid only)": shares["Part 1: by bid (%)"], "online (actual)": online_shares(j["prob"])}
+)
+for name in parts.columns:
+    cause[f"online, {name} → mean"] = online_shares(
+        expit(j["logit_prob"] - parts[name] + parts[name].mean())
+    )
+cause.T.round(1)
+
+# %% [markdown]
+# **Finding (2.2–2.3).**
+# - **Win shares by online bid: B 70.3 %, A 15.5 %, C 14.2 %**, against Part 1 (bid only)
+#   B 26.2 %, A 35.8 %, C 38.0 %. B gains 44.1 pp, A loses 20.3 pp and C 23.8 pp. Online there are
+#   no ties, and the online winner is the clicked ad in all 380 clicked auctions, so this is the
+#   allocation that actually happened.
+# - **453 of the 1,000 auctions change hands** (Part 1 ties counted fractionally). Almost all go to
+#   B: 215 from A, 227 from C. The only other flow is C → A (11.5). B keeps every auction it won by
+#   bid. In 411 auctions the online winner bid less than the highest bidder: median 77 % of the
+#   top bid, down to 53 %.
+# - **Cause: the advertiser-level click quality.** The bids per click are alike, but B's ads are
+#   clicked ~1.7× as often (mean prob B 0.43, A 0.26, C 0.25). With only the advertiser-level
+#   term w · mean feature_1 equalised, the online shares return to Part 1's (35.2 / 26.7 / 38.1 vs
+#   35.8 / 26.2 / 38.0, within 0.6 pp; not decomposed further. One plausible source: Part 1
+#   splits ties 1/k, while here the small remaining prob differences break them). Removing feature_2 or the within-advertiser variation of feature_1 leaves the
+#   online shares almost unchanged (within 0.5 pp). The order B > A > C on that term (1.00 > 0.20
+#   > 0.15) also explains the direction of the flows (nobody takes wins from B, and A takes a few
+#   from C).
+# - **Why the platform ranks this way** (background, not a result): the seller is paid per click,
+#   so bid × prob is the expected revenue per impression. Ranking by it shows the ad that is
+#   expected to pay most, and also the one users are more likely to click. A high bid with a
+#   rarely clicked ad doesn't win.

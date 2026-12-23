@@ -13,6 +13,14 @@ for the edge cases (see docs/review_log.md):
 
 ``second_price`` is a plain reference implementation for one auction. ``run_auctions`` is the
 vectorised version used on the data. The tests check that the two agree.
+
+Online auctions (assignment, Part 2): bidders are ranked by the **score** = bid × click
+probability (the "online bid"). The winner pays only on a click, and the price per click is
+p.p.₂ / p.p.₁ × bid₂ = score₂ / p.p.₁ (the second-ranked score divided by the winner's own click
+probability). This never exceeds the winner's bid and doesn't depend on it. Edge cases mirror
+Part 1 (R14): single bidder → price 0; a tie in the score → each tied bidder wins a 1/k share and
+would pay score₂ / own p.p. = its own bid. ``online_second_price`` is the scalar reference,
+``run_online_auctions`` the vectorised version.
 """
 
 from collections.abc import Mapping, Sequence
@@ -105,3 +113,79 @@ def random_tiebreak(
     names = np.asarray(bidders, dtype=object)
     winners = [rng.choice(names[row > 0]) if row.sum() > 0 else None for row in shares]
     return pd.Series(winners, index=results.index, name="winner")
+
+
+@dataclass(frozen=True)
+class OnlineResult:
+    winners: tuple[str, ...]  # all bidders tied at the top score
+    price_per_click: dict[str, float]  # what each winner pays if its ad is clicked
+    n_bidders: int
+
+
+def online_second_price(bids: Mapping[str, float], probs: Mapping[str, float]) -> OnlineResult:
+    """Run one online auction. ``bids`` and ``probs`` map bidder -> value; NaN/None = absent."""
+    present = {k: float(v) for k, v in bids.items() if v is not None and not np.isnan(v)}
+    if not present:
+        raise ValueError("auction with no bids")
+    p = {k: float(probs[k]) for k in present}
+    if not all(0 < v <= 1 for v in p.values()):
+        raise ValueError("click probabilities of participants must be in (0, 1]")
+    score = {k: present[k] * p[k] for k in present}
+    ranked = sorted(score.values(), reverse=True)
+    second = ranked[1] if len(ranked) > 1 else 0.0
+    winners = tuple(sorted(k for k, v in score.items() if v == ranked[0]))
+    return OnlineResult(
+        winners=winners,
+        price_per_click={k: second / p[k] for k in winners},
+        n_bidders=len(present),
+    )
+
+
+def run_online_auctions(
+    bids: pd.DataFrame, probs: pd.DataFrame, bidders: Sequence[str] = BIDDERS
+) -> pd.DataFrame:
+    """Run every online auction. ``bids`` and ``probs`` are wide tables with the same index and a
+    column per bidder; a prob must be present exactly where the bid is.
+
+    Ranking and ties reuse ``run_auctions`` on the scores bid × prob. Returns per auction:
+    ``top_score``, ``second_score`` (NaN for a single bidder), ``n_bidders``, ``n_tied``,
+    ``win_<bidder>`` (1, 1/k under a k-way tie, or 0), ``price`` (price per click; under a tie the
+    share-weighted mean over the tied winners), ``winner_prob`` (share-weighted) and
+    ``expected_revenue`` = Σ share × price × prob, which equals ``second_score`` (0 if single).
+    """
+    cols = list(bidders)
+    if not bids.index.equals(probs.index):
+        raise ValueError("bids and probs must have the same index")
+    b = bids[cols].to_numpy(dtype=float)
+    p = probs[cols].to_numpy(dtype=float)
+    if not np.array_equal(np.isnan(b), np.isnan(p)):
+        raise ValueError("prob must be present exactly where the bid is")
+    if not ((p[~np.isnan(p)] > 0) & (p[~np.isnan(p)] <= 1)).all():
+        raise ValueError("click probabilities must be in (0, 1]")
+
+    ranked = run_auctions(pd.DataFrame(b * p, index=bids.index, columns=cols), cols)
+    shares = ranked[[f"win_{c}" for c in cols]].to_numpy()
+    second = ranked["second_bid"].to_numpy()
+    with np.errstate(invalid="ignore"):
+        price_each = np.where(shares > 0, np.nan_to_num(second, nan=0.0)[:, None] / p, 0.0)
+
+    out = pd.DataFrame(
+        {
+            "top_score": ranked["top_bid"],
+            "second_score": ranked["second_bid"],
+            "n_bidders": ranked["n_bidders"],
+            "n_tied": ranked["n_tied"],
+        },
+        index=bids.index,
+    )
+    for i, name in enumerate(cols):
+        out[f"win_{name}"] = shares[:, i]
+    out["price"] = (shares * price_each).sum(axis=1)
+    out["winner_prob"] = np.nansum(shares * np.nan_to_num(p), axis=1)
+    out["expected_revenue"] = (shares * price_each * np.nan_to_num(p)).sum(axis=1)
+
+    # Invariants: a winner never pays more than its bid per click; expected revenue = 2nd score.
+    winner_bid = np.where(shares > 0, np.nan_to_num(b), np.inf)
+    assert (price_each <= winner_bid + 1e-9)[shares > 0].all()
+    assert np.allclose(out["expected_revenue"], np.nan_to_num(second, nan=0.0))
+    return out

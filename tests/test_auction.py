@@ -4,7 +4,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from seznam_mlr.auction import random_tiebreak, run_auctions, second_price
+from seznam_mlr.auction import (
+    online_second_price,
+    random_tiebreak,
+    run_auctions,
+    run_online_auctions,
+    second_price,
+)
 
 NAN = np.nan
 
@@ -129,3 +135,79 @@ def test_random_tiebreak_picks_only_tied_and_is_seeded():
 def test_random_tiebreak_unsold_is_none():
     out = run_auctions(_wide([(3, 2, NAN)]), reserve=10)
     assert random_tiebreak(out).iloc[0] is None
+
+
+# --- online auctions (bid × prob) -------------------------------------------------------------
+
+
+def test_online_hand_computed_quality_beats_bid():
+    # A bids 10 with p 0.1 (score 1.0); B bids 6 with p 0.5 (score 3.0); C bids 8 with p 0.25
+    # (score 2.0). B wins despite the lowest bid and pays 2.0 / 0.5 = 4 per click (≤ its bid 6).
+    r = online_second_price({"A": 10, "B": 6, "C": 8}, {"A": 0.1, "B": 0.5, "C": 0.25})
+    assert r.winners == ("B",)
+    assert r.price_per_click == {"B": pytest.approx(4.0)}
+    assert r.n_bidders == 3
+
+
+def test_online_price_does_not_depend_on_winner_bid():
+    probs = {"A": 0.2, "B": 0.4}
+    for bid_b in [6, 10, 100]:  # B's score 2.4, 4, 40 always beats A's 1.0
+        r = online_second_price({"A": 5, "B": bid_b}, probs)
+        assert r.winners == ("B",) and r.price_per_click["B"] == pytest.approx(1.0 / 0.4)
+
+
+def test_online_single_bidder_and_tie():
+    assert online_second_price({"A": NAN, "B": 13}, {"A": NAN, "B": 0.3}).price_per_click == {
+        "B": 0.0
+    }
+    # Scores tie at 2.0: A (10 × 0.2) and B (4 × 0.5); each would pay its own bid.
+    r = online_second_price({"A": 10, "B": 4}, {"A": 0.2, "B": 0.5})
+    assert r.winners == ("A", "B")
+    assert r.price_per_click == {"A": pytest.approx(10), "B": pytest.approx(4)}
+
+
+def test_run_online_hand_computed():
+    bids = _wide([(10, 6, 8), (NAN, 13, NAN), (10, 4, NAN)])
+    probs = _wide([(0.1, 0.5, 0.25), (NAN, 0.3, NAN), (0.2, 0.5, NAN)])
+    out = run_online_auctions(bids, probs)
+    assert out["price"].tolist() == pytest.approx([4.0, 0.0, 0.5 * 10 + 0.5 * 4])
+    assert out["win_B"].tolist() == pytest.approx([1, 1, 0.5])
+    assert out["n_tied"].tolist() == [1, 1, 2]
+    assert out["expected_revenue"].tolist() == pytest.approx([2.0, 0.0, 2.0])
+    assert out["winner_prob"].tolist() == pytest.approx([0.5, 0.3, 0.35])
+
+
+def test_run_online_with_unit_probs_equals_part1():
+    rng = np.random.default_rng(7)
+    b = rng.integers(1, 15, size=(300, 3)).astype(float)
+    b[rng.random(b.shape) < 0.3] = NAN
+    b = b[~np.isnan(b).all(axis=1)]
+    bids = _wide([tuple(r) for r in b])
+    ones = bids.notna().astype(float).where(bids.notna())
+    online, part1 = run_online_auctions(bids, ones), run_auctions(bids)
+    assert np.allclose(online["price"], part1["price"])
+    for c in ["win_A", "win_B", "win_C"]:
+        assert np.allclose(online[c], part1[c])
+
+
+def test_run_online_matches_scalar_on_random_auctions():
+    rng = np.random.default_rng(3)
+    b = rng.integers(1, 30, size=(500, 3)).astype(float)
+    b[rng.random(b.shape) < 0.3] = NAN
+    b = b[~np.isnan(b).all(axis=1)]
+    p = np.where(np.isnan(b), NAN, rng.uniform(0.05, 0.6, size=b.shape))
+    bids, probs = _wide([tuple(r) for r in b]), _wide([tuple(r) for r in p])
+    out = run_online_auctions(bids, probs)
+    for i in bids.index:
+        ref = online_second_price(bids.loc[i].to_dict(), probs.loc[i].to_dict())
+        assert tuple(c for c in "ABC" if out.loc[i, f"win_{c}"] > 0) == ref.winners
+        assert out.loc[i, "price"] == pytest.approx(np.mean(list(ref.price_per_click.values())))
+        assert out.loc[i, "price"] <= bids.loc[i].max()
+
+
+def test_run_online_rejects_bad_inputs():
+    bids = _wide([(10, 6, NAN)])
+    with pytest.raises(ValueError):  # prob missing where a bid exists
+        run_online_auctions(bids, _wide([(0.1, NAN, NAN)]))
+    with pytest.raises(ValueError):  # prob outside (0, 1]
+        run_online_auctions(bids, _wide([(0.1, 1.5, NAN)]))
