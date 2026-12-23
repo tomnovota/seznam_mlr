@@ -94,7 +94,7 @@ Template:
   the informative variant is the mean price per auction (16.17 over all vs 16.87 over the 958).
 
 ### R5 — `feature_2` is constant within an auction
-- Status: open
+- Status: decided
 - Raised: 2026-12-22, setup session (ad-hoc check)
 - Where: Part 2.1
 - Observation: `feature_2` has a single unique value per auction_id; `feature_1` varies by bidder.
@@ -103,7 +103,7 @@ Template:
 - Result 2026-12-23 (N03 §2.1): confirmed and interpreted. feature_2 = an impression/context
   factor (auction explains 100 % of its variance, unrelated to bids); feature_1 = an ad-quality
   signal (bidder explains 94 %). See R16 for the exact prob formula.
-- Decision:
+- Decision (user, 2026-12-24): interpretation accepted as written in N03 §2.1.
 
 ### R6 — Test features are on a ~10× larger scale than train (possible trap)
 - Status: open
@@ -186,7 +186,7 @@ Template:
 - Decision:
 
 ### R9 — B's participation is selective (skips cheap auctions)
-- Status: open
+- Status: decided
 - Raised: 2026-12-23, session 2 (N00 §2)
 - Where: Part 1.5 (willingness to pay), Part 1.1 (win shares)
 - Observation: when B is missing, A and C bid lower (the others' median 10.5 vs 15.0, Mann-Whitney
@@ -244,7 +244,7 @@ Template:
 - Decision:
 
 ### R11 — Part 1 "winners" are not the ads that were actually displayed
-- Status: open
+- Status: decided
 - Raised: 2026-12-23, session 2 (N01 §6)
 - Where: Part 1 intro vs Part 2
 - Observation: Part 1 calls the data "records of past auctions" won by the highest bid. The same
@@ -257,7 +257,10 @@ Template:
 - Update 2026-12-24 (N03 §2.3): quantified. The displayed ad (= online winner, 380/380 clicks)
   differs from the Part 1 winner in 453 of 1,000 auctions; online shares B 70.3 / A 15.5 / C 14.2 %
   vs Part 1 26.2 / 35.8 / 38.0 %. The N02 note could cite these numbers.
-- Decision:
+- Update 2026-12-24: the N02 note (result 1.1) now cites these numbers, and a framing note at the
+  top of N02 explains the stylised reading of Part 1. **For user review:** both wordings.
+- Decision (user, 2026-12-24): wording approved; Part 1 answers by its stated rules, with notes
+  where the per-click reality changes the meaning.
 
 ### R12 — Show all 1,000 per-auction prices in the submission (1.2)?
 - Status: open
@@ -273,7 +276,7 @@ Template:
 - Decision:
 
 ### R13 — Bid units: per click (Part 2) vs per auction (Part 1)
-- Status: open
+- Status: decided
 - Raised: 2026-12-23, session 4 (Part 2 kickoff, reading the text; nothing computed)
 - Where: Part 1.3 vs Part 2.5
 - Observation: Part 2 says advertisers pay only on a click, and ranks by bid × prob. So the bid is
@@ -291,7 +294,7 @@ Template:
 - Decision:
 
 ### R14 — Online price: reading of "second-ranked" and the edge cases
-- Status: open
+- Status: decided
 - Raised: 2026-12-23, session 4 (Part 2 kickoff; nothing computed)
 - Where: Part 2.4; translator note T5
 - Observation: the rule is price per click = p.p.₂ / p.p.₁ × bid₂ = (online bid₂) / p.p.₁, with
@@ -319,7 +322,7 @@ Template:
   the r = 0 level from r = 2.3.
 
 ### R15 — Part 2.5 revenue: realized or expected?
-- Status: open
+- Status: decided
 - Raised: 2026-12-23, session 4 (Part 2 kickoff; nothing computed)
 - Where: Part 2.5; translator note T6
 - Observation: the winner pays only when clicked, and the data hold the actual clicks. Realized
@@ -362,7 +365,7 @@ Template:
 - Decision:
 
 ### R17 — Part 1.5 willingness to pay: per click vs per impression
-- Status: open
+- Status: decided
 - Raised: 2026-12-24, session 4 (end-of-session review)
 - Where: Part 1.5 (N02 §1.5) vs Part 2 (N03 §2.2)
 - Observation: Part 2 confirms that bids are **per click** (the advertiser pays only on a click).
@@ -376,4 +379,11 @@ Template:
   caveat to state the per-impression ranking with numbers (optionally the same within-auction
   regression on log(bid × prob)); (c) only mention it in the interview.
 - Recommendation: (b), a short addition, computed in N02 so it stays self-contained.
-- Decision:
+- Decision (user, 2026-12-24): (b), discussed in Part 1 itself, so it is clear that Part 1 was
+  not followed blindly. Done together with a framing note at the top of N02 and notes in 1.1
+  (R11) and 1.3 (R13).
+- Result 2026-12-24 (N02 §1.5, per impression): same within-auction regression on log(bid × prob):
+  B +60.7 % vs A (CI 55.5–66.0), C vs A −1.5 % (p = 0.32), C −38.7 % vs B. Per impression B is
+  highest, A and C share the lowest place; per click (as asked) B lowest, C highest (≈ A).
+  All-three auctions: mean bid × prob B 7.68, A 4.74, C 4.66. Wording approved by the user
+  (2026-12-24): per click = the answer as asked, per impression = the second reading.

@@ -25,6 +25,16 @@
 #   tied bid. A seeded random tie-break is the robustness check.
 # - **Single bidder (R4):** no second bid, so the price is 0 (rules as written, no reserve).
 #   A reserve-price what-if (seller's view) is added to 1.3.
+#
+# **Reading Part 1 against the rest of the data.** Part 1 describes a stylised auction: the
+# highest bid wins and the winner pays once per auction. The same 1,000 auctions appear again in
+# Part 2 (`features_train.csv`), and there two things are different: the advertiser pays **only
+# when its ad is clicked**, so a bid is a price **per click**; and the ad that was actually shown
+# is the one with the highest **bid × click probability**. Part 1 is answered by its rules as
+# stated. Where the per-click reality changes the meaning of an answer, a note says so: 1.1 (the
+# winners are not the ads that were shown), 1.3 (the revenue is not the seller's real income) and
+# 1.5 (willingness to pay per click vs per impression). These notes look ahead to Part 2 data
+# (R11, R13, R17).
 
 # %%
 import matplotlib.dates as mdates
@@ -129,8 +139,11 @@ pd.DataFrame(
 # 34.3 %), so the tie rule matters. Part of B's low share comes from taking part less often
 # (839 auctions vs 912 for A and 890 for C).
 #
-# Note (R11): these are the winners under the bid-only rule that Part 1 describes. The ads that
-# were actually shown (Part 2 data) were chosen by bid × click probability, so they differ.
+# **Note (R11): these are winners under the stated rule, not the ads that were shown.** In the
+# data the shown ad is the top bid × click probability: it differs from the Part 1 winner in 453
+# of the 1,000 auctions, and the shares become B 70.3 %, A 15.5 %, C 14.2 % (Part 2.3). B's low
+# share here is not a sign that B loses in practice; its ads are clicked more often, and in the
+# real allocation it wins most auctions.
 
 # %% [markdown]
 # ## 1.2 Price paid in each auction
@@ -304,6 +317,14 @@ fig.tight_layout()
 # slots left unsold (−30). From r = 7 on, revenue falls below the no-reserve level. With two or
 # more bidders, competition already sets the price; a small floor only helps when a bidder is
 # alone.
+#
+# **Note (R13): 16,165 is the revenue under the stated rules, not the seller's real income.** It
+# assumes every winner pays its price once per auction. In the data, bids are per click and the
+# winner pays only on a click; only 380 of the 1,000 auctions got one. Under the actual online
+# rules the realized revenue is **4,548.17** (Part 2.5). The two totals are in different units and
+# shouldn't be compared directly. The same goes for the reserve: with per-click bids the sensible
+# floor is on bid × click probability, and Part 2.5 repeats the what-if that way (best r gives
+# +0.86 %, again almost all from single-bidder auctions, so the conclusion holds).
 
 # %% [markdown]
 # ## 1.4 Which probability distribution do the prices follow?
@@ -603,8 +624,65 @@ by_q
 #   then partly reflect strategy rather than value.
 # - The within-auction comparison conditions on taking part. If B's absence from cheap auctions is
 #   read as "WTP too low to bother", that points the same way: B is lowest either way.
-# - In ad auctions bids are usually per click. If so, this ranks WTP *per click*; WTP per
-#   impression would also need the click probability (Part 2).
+# - **Per click vs per impression (R17):** see the next cell. The ranking above is per click.
+
+# %% [markdown]
+# ### Willingness to pay per click vs per impression (looking ahead to Part 2)
+#
+# Part 2 shows that the bids are **per click**: an advertiser pays only when its ad is clicked.
+# So the bid measures WTP *per click*. What an impression (the slot itself) is worth to an
+# advertiser is the bid times the chance of a click, **bid × prob**, the "online bid" of Part 2.
+# Same within-auction regression as above, now on log(bid × prob). The click probability `prob`
+# comes from `features_train.csv` (another model's estimate, calibrated on the ads that were shown,
+# N01 §6).
+#
+# Background: within an auction, log(bid × prob) = log(bid) + log(prob), so the bidder effect per
+# impression is the per-click effect plus each bidder's typical log click probability.
+
+# %%
+feats = load_features("train")[["auction_id", "bidder_id", "prob"]]
+long_imp = long.merge(feats, on=["auction_id", "bidder_id"], how="left", validate="1:1")
+assert len(long_imp) == len(long) and long_imp["prob"].notna().all()
+long_imp["log_value"] = np.log(long_imp["bid"] * long_imp["prob"])
+
+fe_imp = smf.ols("log_value ~ C(bidder_id) + C(auction_id)", data=long_imp).fit(
+    cov_type="cluster", cov_kwds={"groups": long_imp["auction_id"].to_numpy()}
+)
+all3_imp = long_imp[long_imp["auction_id"].isin(all3.index)]
+pd.concat(
+    {
+        "per click: log(bid), % difference": bidder_contrasts(fe_log, True),
+        "per impression: log(bid × prob), % difference": bidder_contrasts(fe_imp, True),
+    }
+)
+
+# %%
+pd.DataFrame(
+    {
+        "mean prob": long_imp.groupby("bidder_id")["prob"].mean(),
+        f"mean bid, all-three auctions (n={len(all3)})": all3.mean(),
+        "mean bid × prob, all-three auctions": all3_imp.assign(v=lambda d: d["bid"] * d["prob"])
+        .groupby("bidder_id")["v"]
+        .mean(),
+    }
+)
+
+# %% [markdown]
+# **Result 1.5, per impression.** The ranking **reverses**. Per impression, **B has by far the
+# highest willingness to pay**: in the same auction B's bid × prob is 60.7 % above A's (95 % CI
+# 55.5–66.0) and C's is 38.7 % below B's. A and C can't be told apart (C vs A −1.5 %, CI −4.5 to
+# +1.5, p = 0.32), so they share the lowest place. The reason is the click probability: B bids
+# 5 % less per click, but its ads are clicked far more often (mean prob 0.43 vs 0.26 and 0.25), and
+# that outweighs the lower bid many times over. The all-three auctions give the same picture: mean
+# bid × prob B 7.68 vs A 4.74 and C 4.66.
+#
+# **Which answer to give.** Part 1 defines the values in the table as bids, so the answer *as
+# asked* is the per-click one: **B lowest, C highest (not significantly above A)**. But "how much
+# is the slot worth to the advertiser" is the per-impression question, and there **B is highest**
+# and A and C are lowest. For the seller, who is paid per click, the per-impression value is what
+# drives revenue and the online ranking in Part 2. Caveat: the per-impression value uses `prob`,
+# another model's estimate. It is calibrated on the ads that were shown (N01 §6), which supports
+# it, but it can't be checked for the ads that weren't shown.
 
 # %% [markdown]
 # ## 1.6 Price over time

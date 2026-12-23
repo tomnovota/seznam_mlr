@@ -161,3 +161,20 @@ whole numbers 1–122, ~log-normal, within-auction correlation 0.85–0.89, B sk
     against prob's own log-loss.
 - Handoff for the next session (Part 3): decide R17 (small N02 edit) first; then R3 (training rows)
   and R6 (test scale, with the R16 formula check); R2 (test clicks for evaluation only).
+
+### Session 4, continued: Part 1 revisited in the light of Part 2 (2026-12-24)
+- Decision (user): handle R17 now, in Part 1 itself, before Part 3; confirm the two cleaning
+  decisions (no outlier removal, missing bid = not taking part; no method choices in cleaning);
+  tidy the review-log statuses.
+- Done (N02): framing note at the top (Part 1 is answered by its stated rules; the data come from
+  per-click online auctions); 1.1 note with the Part 2.3 numbers (R11); 1.3 note that 16,165 is
+  revenue under the stated rules, not real income (realized 4,548.17, Part 2.5), and the
+  per-click reserve counterpart (R13); 1.5 new computed subsection, WTP per impression (R17).
+  Re-executed N02; all Part 1 numbers unchanged.
+- Result (N02 §1.5): per impression B +60.7 % vs A (CI 55.5–66.0), C vs A −1.5 % (p 0.32): the
+  ranking reverses (B highest, A ≈ C lowest). Per click, as asked: B lowest, C highest (≈ A).
+- Review log: R9, R13, R14, R15, R17 → decided; R11 and R17 wording for user review.
+- User reviewed and approved all N02 wording (R11, R13, R17 → decided). Session closed.
+- Next step: Part 3 in a fresh session. Start with R3 (training rows), R6 (test scale, with the
+  R16 formula check: reproduce prob on test and match the displayed ad to the 28 test clicks) and
+  R2 (test clicks for evaluation only); then R1 (validation scheme) and R10 (bidder as feature).

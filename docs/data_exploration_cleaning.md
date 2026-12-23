@@ -128,8 +128,8 @@ Outputs (git-ignored, under `data/processed/`):
 | Two paired notebooks (bids, features), each covering train + test | user | decided |
 | Test scale: show the evidence now, keep both versions, decide in Part 3 | user | decided (R6 stays open) |
 | Load, reshape and join as tested functions in `seznam_mlr.data`; notebooks save processed CSVs | user | decided |
-| No outlier removal; missing bid = not taking part | proposed by AI on the evidence of B2, B7 | **for user confirmation** |
-| The cleaning stage takes no tie-break or single-bidder pricing decision | proposed by AI (method choices belong to Part 1) | **for user confirmation**, R4/R7 |
+| No outlier removal; missing bid = not taking part | proposed by AI on the evidence of B2, B7; confirmed by user | decided (2026-12-24) |
+| The cleaning stage takes no tie-break or single-bidder pricing decision | proposed by AI (method choices belong to Part 1); confirmed by user | decided (2026-12-24), R4/R7 |
 | Single-bidder auctions (Part 1): price 0 as the main answer (no reserve price in the rules); revenue also reported without them; the 1.4 distribution fitted on auctions with ≥ 2 bidders, with zeros as a separate point mass | user | decided (R4) |
 
 ## 8. Shortcomings and limitations
