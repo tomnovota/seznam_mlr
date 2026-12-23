@@ -19,7 +19,8 @@ probability (the "online bid"). The winner pays only on a click, and the price p
 p.p.₂ / p.p.₁ × bid₂ = score₂ / p.p.₁ (the second-ranked score divided by the winner's own click
 probability). This never exceeds the winner's bid and doesn't depend on it. Edge cases mirror
 Part 1 (R14): single bidder → price 0; a tie in the score → each tied bidder wins a 1/k share and
-would pay score₂ / own p.p. = its own bid. ``online_second_price`` is the scalar reference,
+would pay score₂ / own p.p. = its own bid. An optional reserve is a floor on the score
+(what-if, R14). ``online_second_price`` is the scalar reference,
 ``run_online_auctions`` the vectorised version.
 """
 
@@ -122,8 +123,14 @@ class OnlineResult:
     n_bidders: int
 
 
-def online_second_price(bids: Mapping[str, float], probs: Mapping[str, float]) -> OnlineResult:
-    """Run one online auction. ``bids`` and ``probs`` map bidder -> value; NaN/None = absent."""
+def online_second_price(
+    bids: Mapping[str, float], probs: Mapping[str, float], reserve: float = 0.0
+) -> OnlineResult:
+    """Run one online auction. ``bids`` and ``probs`` map bidder -> value; NaN/None = absent.
+
+    ``reserve`` is a floor on the score (bid × prob): if the top score is below it, the slot is
+    unsold (no winners); otherwise each winner pays max(second score, reserve) / own prob per click.
+    """
     present = {k: float(v) for k, v in bids.items() if v is not None and not np.isnan(v)}
     if not present:
         raise ValueError("auction with no bids")
@@ -132,7 +139,9 @@ def online_second_price(bids: Mapping[str, float], probs: Mapping[str, float]) -
         raise ValueError("click probabilities of participants must be in (0, 1]")
     score = {k: present[k] * p[k] for k in present}
     ranked = sorted(score.values(), reverse=True)
-    second = ranked[1] if len(ranked) > 1 else 0.0
+    if ranked[0] < reserve:
+        return OnlineResult(winners=(), price_per_click={}, n_bidders=len(present))
+    second = max(ranked[1] if len(ranked) > 1 else 0.0, reserve)
     winners = tuple(sorted(k for k, v in score.items() if v == ranked[0]))
     return OnlineResult(
         winners=winners,
@@ -142,16 +151,24 @@ def online_second_price(bids: Mapping[str, float], probs: Mapping[str, float]) -
 
 
 def run_online_auctions(
-    bids: pd.DataFrame, probs: pd.DataFrame, bidders: Sequence[str] = BIDDERS
+    bids: pd.DataFrame,
+    probs: pd.DataFrame,
+    bidders: Sequence[str] = BIDDERS,
+    reserve: float = 0.0,
 ) -> pd.DataFrame:
     """Run every online auction. ``bids`` and ``probs`` are wide tables with the same index and a
     column per bidder; a prob must be present exactly where the bid is.
 
-    Ranking and ties reuse ``run_auctions`` on the scores bid × prob. Returns per auction:
-    ``top_score``, ``second_score`` (NaN for a single bidder), ``n_bidders``, ``n_tied``,
-    ``win_<bidder>`` (1, 1/k under a k-way tie, or 0), ``price`` (price per click; under a tie the
-    share-weighted mean over the tied winners), ``winner_prob`` (share-weighted) and
-    ``expected_revenue`` = Σ share × price × prob, which equals ``second_score`` (0 if single).
+    Ranking, ties and the optional ``reserve`` (a floor on the score bid × prob) reuse
+    ``run_auctions`` on the scores: its price, in score units, is max(second score, reserve), and
+    the price per click is that divided by the winner's prob. A score reserve never changes *which*
+    ad wins; it only raises the price or leaves the slot unsold.
+
+    Returns per auction: ``top_score``, ``second_score`` (NaN for a single bidder), ``n_bidders``,
+    ``n_tied``, ``sold``, ``win_<bidder>`` (1, 1/k under a k-way tie, or 0), ``price`` (price per
+    click; under a tie the share-weighted mean over the tied winners; 0 if unsold),
+    ``winner_prob`` (share-weighted) and ``expected_revenue`` = Σ share × price × prob, which
+    equals max(second score, reserve) if sold, else 0.
     """
     cols = list(bidders)
     if not bids.index.equals(probs.index):
@@ -163,11 +180,13 @@ def run_online_auctions(
     if not ((p[~np.isnan(p)] > 0) & (p[~np.isnan(p)] <= 1)).all():
         raise ValueError("click probabilities must be in (0, 1]")
 
-    ranked = run_auctions(pd.DataFrame(b * p, index=bids.index, columns=cols), cols)
+    ranked = run_auctions(
+        pd.DataFrame(b * p, index=bids.index, columns=cols), cols, reserve=reserve
+    )
     shares = ranked[[f"win_{c}" for c in cols]].to_numpy()
-    second = ranked["second_bid"].to_numpy()
-    with np.errstate(invalid="ignore"):
-        price_each = np.where(shares > 0, np.nan_to_num(second, nan=0.0)[:, None] / p, 0.0)
+    score_price = ranked["price"].to_numpy()  # max(second score, reserve) if sold, else 0
+    with np.errstate(invalid="ignore", divide="ignore"):
+        price_each = np.where(shares > 0, score_price[:, None] / p, 0.0)
 
     out = pd.DataFrame(
         {
@@ -175,6 +194,7 @@ def run_online_auctions(
             "second_score": ranked["second_bid"],
             "n_bidders": ranked["n_bidders"],
             "n_tied": ranked["n_tied"],
+            "sold": ranked["sold"],
         },
         index=bids.index,
     )
@@ -184,8 +204,8 @@ def run_online_auctions(
     out["winner_prob"] = np.nansum(shares * np.nan_to_num(p), axis=1)
     out["expected_revenue"] = (shares * price_each * np.nan_to_num(p)).sum(axis=1)
 
-    # Invariants: a winner never pays more than its bid per click; expected revenue = 2nd score.
+    # Invariants: a winner never pays more than its bid per click; expected revenue = score price.
     winner_bid = np.where(shares > 0, np.nan_to_num(b), np.inf)
     assert (price_each <= winner_bid + 1e-9)[shares > 0].all()
-    assert np.allclose(out["expected_revenue"], np.nan_to_num(second, nan=0.0))
+    assert np.allclose(out["expected_revenue"], score_price)
     return out

@@ -67,7 +67,6 @@ auc = j.groupby("auction_id").agg(
     n_bidders=("bidder_id", "size"),
     mean_bid=("bid", "mean"),
 )
-hour = auc["time"].dt.hour + auc["time"].dt.minute / 60
 
 
 def r2_between(y: pd.Series, groups: pd.Series) -> float:
@@ -513,11 +512,224 @@ cause.T.round(1)
 #   clicked ~1.7× as often (mean prob B 0.43, A 0.26, C 0.25). With only the advertiser-level
 #   term w · mean feature_1 equalised, the online shares return to Part 1's (35.2 / 26.7 / 38.1 vs
 #   35.8 / 26.2 / 38.0, within 0.6 pp; not decomposed further. One plausible source: Part 1
-#   splits ties 1/k, while here the small remaining prob differences break them). Removing feature_2 or the within-advertiser variation of feature_1 leaves the
-#   online shares almost unchanged (within 0.5 pp). The order B > A > C on that term (1.00 > 0.20
-#   > 0.15) also explains the direction of the flows (nobody takes wins from B, and A takes a few
-#   from C).
+#   splits ties 1/k, while here the small remaining prob differences break them). Removing
+#   feature_2 or the within-advertiser variation of feature_1 leaves the online shares almost
+#   unchanged (within 0.5 pp). The order B > A > C on that term (1.00 > 0.20 > 0.15) also
+#   explains the direction of the flows (nobody takes wins from B, and A takes a few from C).
 # - **Why the platform ranks this way** (background, not a result): the seller is paid per click,
 #   so bid × prob is the expected revenue per impression. Ranking by it shows the ad that is
 #   expected to pay most, and also the one users are more likely to click. A high bid with a
 #   rarely clicked ad doesn't win.
+
+# %% [markdown]
+# ## 2.4 Price per click
+#
+# Rule: price per click = p.p.₂ / p.p.₁ × bid₂, where 1 and 2 are the first and second in the
+# **online-bid ranking** (translator note T5). Equivalently, price = score₂ / p.p.₁: the winner
+# pays per click just enough that its own score would equal the runner-up's. So:
+# - it never exceeds the winner's bid (score₁ ≥ score₂ ⇒ bid₁ ≥ score₂ / p.p.₁);
+# - it doesn't depend on the winner's bid, which only decides *whether* it wins (the assignment's
+#   remark); this is the second-price idea in score units, so bidding one's true value per click
+#   stays a sensible strategy (background);
+# - a better ad (higher p.p.₁) pays **less** per click for the same runner-up.
+#
+# Edge cases (R14): a single bidder has no runner-up, so the price is 0 per click (as R4 in
+# Part 1). There are no ties in the online score (checked in 2.3). `run_online_auctions` already
+# computed the price; here it is checked and summarised.
+
+# %%
+online["winner"] = online_winner
+online["winner_bid"] = winner_bid
+online["click"] = j.groupby("auction_id")["click"].sum()
+single = online["n_bidders"] == 1
+multi = ~single
+
+# Checks: the rule written out on the long table equals the function's output
+w_rows = j.set_index("auction_id").loc[online.index]
+w_rows = w_rows[w_rows["bidder_id"] == online.loc[w_rows.index, "winner"]]
+assert (w_rows.index == online.index).all()
+assert np.allclose(
+    online.loc[multi, "price"], online.loc[multi, "second_score"] / w_rows.loc[multi, "prob"]
+)
+assert (online.loc[single, "price"] == 0).all()
+assert (online["price"] <= online["winner_bid"] + 1e-9).all()
+
+ratio = (online["price"] / online["winner_bid"])[multi]
+print(f"single-bidder auctions (price 0): {single.sum()}")
+print(
+    "price per click, ≥ 2 bidders: "
+    + ", ".join(
+        f"{k} {v:.2f}"
+        for k, v in online.loc[multi, "price"].describe()[["mean", "50%", "min", "max"]].items()
+    )
+)
+print(f"price / winner's bid, ≥ 2 bidders: mean {ratio.mean():.3f}, median {ratio.median():.3f}")
+print(
+    "per winner: "
+    + online[multi]
+    .groupby("winner")
+    .agg(n=("price", "size"), mean_price=("price", "mean"), mean_bid=("winner_bid", "mean"))
+    .round(2)
+    .to_string()
+)
+online.loc[
+    [100, 101, 102], ["winner", "winner_bid", "winner_prob", "second_score", "price", "click"]
+]
+
+# %% [markdown]
+# **Finding (2.4).** In the 958 auctions with ≥ 2 bidders the price per click has median 9.63
+# (mean 13.06, range 1.24–111.97); 42 single-bidder auctions pay 0. The winner pays on average
+# **69 % of its bid** per click (Part 1: 78.6 % of the bid, N02 §1.2). The quality discount is
+# visible per winner: with similar bids (mean 18.9–21.2), B pays 11.79 per click, A 15.58 and
+# C 17.26, because a higher p.p.₁ divides the runner-up's score. Example: auction 100, B wins
+# with bid 32 and p.p. 0.316 against C's score 3.009, so B pays 3.009 / 0.316 = 9.51 per click
+# (in Part 1, B also won this auction by bid and paid the second bid, 18). All checks pass: the
+# rule written out equals the function, and price ≤ the winner's bid everywhere.
+#
+# ## 2.5 Total revenue
+#
+# The winner pays only if its ad was clicked, so the **realized revenue** is Σ price × click over
+# all auctions (R15, main answer). The observed clicks can be used because our online winner is the
+# ad that was actually displayed (2.3: 380 / 380 clicks).
+#
+# Check: the **expected revenue** under `prob` is Σ price × p.p.₁ = Σ score₂ (the runner-up's online
+# bid). If clicks are Bernoulli(prob) (2.1.3, and prob calibrated, N01 §6), the realized revenue
+# should differ from the expected by no more than chance: its standard deviation is
+# √Σ price² · p(1 − p).
+
+# %%
+realized = (online["price"] * online["click"]).sum()
+expected = online["expected_revenue"].sum()
+sd = np.sqrt((online["price"] ** 2 * online["winner_prob"] * (1 - online["winner_prob"])).sum())
+print(
+    f"realized revenue  Σ price × click = {realized:,.2f}  (from {int(online['click'].sum())} clicks)"
+)
+print(f"expected revenue  Σ price × prob  = {expected:,.2f}  (± {sd:.1f} sd of the realized sum)")
+print(f"realized − expected = {realized - expected:+.1f} = {(realized - expected) / sd:+.2f} sd")
+print(f"clicked single-bidder auctions (paid 0): {int(online.loc[single, 'click'].sum())}")
+
+by_winner = online.groupby("winner").agg(
+    auctions_won=("price", "size"),
+    clicks=("click", "sum"),
+    realized=("price", lambda s: (s * online.loc[s.index, "click"]).sum()),
+    expected=("expected_revenue", "sum"),
+)
+by_winner["share of realized (%)"] = 100 * by_winner["realized"] / realized
+by_winner.round(1)
+
+# %% [markdown]
+# **Units (R13).** Part 1's revenue (16,165, N02 §1.3) charged the price in **every** auction;
+# Part 2 charges **per click**, and only 380 of the 1,000 auctions had one. The two totals are not
+# comparable. A like-for-like comparison is the expected revenue if Part 1's bid-only ranking were
+# used with per-click charging (the Part 1 winner pays the second bid per click, with its own
+# prob as the click chance; ties split 1/k). This is a what-if: it assumes that a Part 1 winner
+# would be clicked with its `prob`, which is calibrated only on the ads actually displayed.
+
+# %%
+p1_shares = part1[win_cols].to_numpy()
+p1_winner_prob = np.nansum(p1_shares * probs_w.to_numpy(), axis=1)
+p1_expected = (part1["price"].to_numpy() * p1_winner_prob).sum()
+print(f"expected revenue, bid ranking, pay second bid per click: {p1_expected:,.2f}")
+print(
+    f"expected revenue, online ranking (Part 2):               {expected:,.2f}  ({100 * (expected / p1_expected - 1):+.1f} %)"
+)
+print(
+    f"expected clicks: bid ranking {p1_winner_prob.sum():.1f}, online ranking {online['winner_prob'].sum():.1f}"
+)
+
+# %% [markdown]
+# **Finding (2.5).**
+# - **Total revenue (realized): 4,548.17**, from 380 clicks; single-bidder auctions contribute 0
+#   (13 of them were clicked for free). B, the winner of 703 auctions, brings 78.6 % of it.
+# - Check: the expected revenue under prob is 4,643.44. The difference, −95.3, is −0.38 sd of the
+#   realized sum (sd 248.5), i.e. well within chance. This agrees with prob being calibrated.
+# - Part 1's 16,165 is **not comparable** (charged per auction, not per click). Like for like, i.e.
+#   per-click charging, expected under prob: the bid-only ranking would earn **4,881.98**, so the
+#   online ranking earns **4.9 % less**, but brings **27 % more expected clicks** (377.7 vs 298.2).
+#   Reason: the online winner is usually B, whose higher p.p. lowers its price per click
+#   (score₂ / p.p.₁). Quality ranking here buys clicks (user experience, advertiser value) at the
+#   cost of short-term revenue. This rests on prob being right for ads that were not displayed,
+#   which can't be checked from clicks; prob is an exact formula (2.1.2) and calibrated on the
+#   displayed ads (N01 §6).
+#
+# ### What-if: monetising single-bidder auctions with a reserve (seller's view)
+#
+# With price 0, a single bidder gets its clicks for free. A seller (e.g. Seznam) would set a
+# **reserve on the online bid**: an ad is shown only if bid × prob ≥ r, and the winner pays
+# max(score₂, r) / p.p.₁ per click (option (b) in R14). Because the floor is on the score, a
+# rarely clicked ad needs a higher bid to clear it, the same logic as the ranking. It never
+# changes *which* ad wins (only the price, or the slot stays unsold), so the realized revenue can
+# still be computed from the observed clicks. Assumptions: bids don't react to r; an unsold slot is
+# worth 0 to the seller; r is chosen on the same data, so the best r is optimistic. Clicks are
+# few, so the realized curve is noisy; the expected curve is the steadier guide.
+
+# %%
+r_grid = np.round(np.arange(0, 8.01, 0.1), 2)
+curve = []
+for r in r_grid:
+    o = run_online_auctions(bids_w, probs_w, reserve=float(r))
+    rev = o["price"] * online["click"]
+    curve.append(
+        {
+            "r": r,
+            "realized": rev.sum(),
+            "expected": o["expected_revenue"].sum(),
+            "expected: single bidder": o.loc[single, "expected_revenue"].sum(),
+            "expected: ≥ 2 bidders": o.loc[multi, "expected_revenue"].sum(),
+            "realized: single bidder": rev[single].sum(),
+            "unsold": int((~o["sold"]).sum()),
+        }
+    )
+curve = pd.DataFrame(curve).set_index("r")
+r_best_e, r_best_r = curve["expected"].idxmax(), curve["realized"].idxmax()
+ceiling_real = (online["winner_bid"] * online["click"])[single].sum()
+ceiling_exp = online.loc[single, "top_score"].sum()
+print(
+    f"ceiling from single-bidder auctions (charge the full bid per click): realized {ceiling_real:.1f}, "
+    f"expected {ceiling_exp:.1f}"
+)
+print(
+    f"top score (bid × prob) in single-bidder auctions: median {online.loc[single, 'top_score'].median():.2f}, "
+    f"all auctions: median {online['top_score'].median():.2f}"
+)
+for label, r in [("r = 0", 0.0), ("best expected", r_best_e), ("best realized", r_best_r)]:
+    row = curve.loc[r]
+    print(
+        f"{label:14s} r = {r:.1f}: expected {row['expected']:,.1f} ({100 * (row['expected'] / curve.loc[0.0, 'expected'] - 1):+.2f} %), "
+        f"realized {row['realized']:,.1f} ({100 * (row['realized'] / curve.loc[0.0, 'realized'] - 1):+.2f} %), unsold {int(row['unsold'])}"
+    )
+d = curve.loc[r_best_e] - curve.loc[0.0]
+print(
+    f"gain at best expected r: single-bidder {d['expected: single bidder']:+.1f}, ≥ 2 bidders {d['expected: ≥ 2 bidders']:+.1f}"
+)
+below = curve.index[(curve.index > r_best_e) & (curve["expected"] < curve.loc[0.0, "expected"])]
+print(
+    f"expected revenue falls below the r = 0 level from r = {below.min() if len(below) else 'n/a (not in grid)'}"
+)
+
+fig, ax = plt.subplots(figsize=(8, 4))
+ax.plot(curve.index, curve["expected"], color="#257de0", label="expected (Σ price × prob)")
+ax.plot(curve.index, curve["realized"], color="#e0711f", label="realized (Σ price × click)")
+ax.axhline(curve.loc[0.0, "expected"], color="#257de0", lw=0.8, ls=":")
+ax.axhline(curve.loc[0.0, "realized"], color="#e0711f", lw=0.8, ls=":")
+ax.set(
+    xlabel="reserve r on the online bid (bid × prob, currency per impression)",
+    ylabel="total revenue (currency)",
+    title="Revenue vs reserve on the online bid (train, 1,000 auctions)",
+)
+ax.legend()
+plt.tight_layout()
+plt.show()
+
+# %% [markdown]
+# **Finding (what-if).** The money at stake is small: even charging each single bidder its full
+# bid per click would add at most 233 realized (5 % of 4,548) or 178 expected (4 % of 4,643).
+# - A reserve on the online bid of **r ≈ 1.3** maximises expected revenue in-sample: 4,683.2,
+#   **+0.86 %** (realized +1.16 %). The gain comes from single-bidder auctions (+50.7 expected);
+#   auctions with ≥ 2 bidders lose a little (−10.9), because 37 slots in total stay unsold.
+# - The realized curve peaks at r = 1.7 (+1.64 %) but is noisy (380 clicks). Above r ≈ 2.3 the
+#   expected revenue falls below the r = 0 level, and it drops steeply from r ≈ 3, where many
+#   ordinary auctions (median top score 5.29) start to go unsold.
+# - The same picture as Part 1.3: a low floor is a modest, mostly single-bidder gain. The choice
+#   of r should be made out of sample (e.g. on the test period or by cross-validation), and with
+#   the cost of unsold slots and fewer clicks in mind.

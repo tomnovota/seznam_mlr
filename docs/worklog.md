@@ -120,3 +120,44 @@ whole numbers 1–122, ~log-normal, within-auction correlation 0.85–0.89, B sk
   join of bids and features and the online winner/price definition (second price in bid × prob
   units → price per click = next score / own prob).
 
+
+## 2026-12-23/24 — Session 4: Part 2 (online auctions)
+- Tool / AI: Claude Code (Opus 5.5) in VS Code
+- Goal: answer Part 2 (2.1–2.5) step by step.
+- Done:
+  - Notebook `03_part2_online.py` covering 2.1–2.5 plus a reserve what-if, each with checks and
+    a "Finding" text. N01 §4 and `data_exploration_cleaning.md` (F4′) updated with the 2.1 result.
+  - `auction.py`: `online_second_price` (scalar) and `run_online_auctions` (vectorised, reuses
+    `run_auctions` on bid × prob; optional reserve on the score). 11 new tests (33 pass), incl.
+    prob = 1 reproduces Part 1 and scalar = vectorised on random auctions.
+- Results (all N03):
+  - 2.1 prob = σ(−10 + 4·f2 + w·f1), w = A 0.2, B 0.5, C 0.1, exact (max error 3e-16).
+    feature_2 = impression/context factor (odds ×2.33 over its range; confirmed by clicks, coef
+    4.5, CI 2.5–6.6). feature_1 = ad-quality signal with an advertiser-specific weight; the
+    advertiser-level term decides 448 / 1,000 winners. Clicks add nothing beyond prob (LR p 0.93).
+  - 2.3 online shares B 70.3, A 15.5, C 14.2 % (Part 1: 26.2 / 35.8 / 38.0); 453 auctions change
+    hands; cause = advertiser-level click quality (equalising it restores 35.2 / 26.7 / 38.1).
+  - 2.4 price per click median 9.63 (≥ 2 bidders); 69 % of the winner's bid; B pays least.
+  - 2.5 realized revenue 4,548.17; expected 4,643.44 (−0.38 sd). Like-for-like vs bid ranking:
+    −4.9 % revenue, +27 % expected clicks.
+  - What-if: reserve on the score, best in-sample r = 1.3, +0.86 % expected.
+- Decisions (and why): one notebook for Part 2; online mechanics reuse the tested Part 1 code;
+  single bidder → price 0 (R14, as R4); realized revenue main, expected as check (R15); units
+  note + like-for-like (R13); score reserve rather than per-click reserve (keeps the winner, so
+  observed clicks stay valid).
+- Open items → review_log: R16 (exact formula, Part 3 implications), R3, R6, R8, R11, R12.
+- Next step (proposed, not yet decided): Part 3 (click model), starting with R3 (training rows:
+  displayed only vs all) and R6 (test scale).
+
+### Session 4, end-of-session review (2026-12-24)
+- Re-read N03 against its outputs; all quoted numbers confirmed after re-execution. Fixes: an
+  unused variable, one over-long text line. Ruff clean, 33 tests pass.
+- Findings that may change earlier conclusions → review log:
+  - **R17 (new):** bids are per click (Part 2), so 1.5's WTP ranking (B lowest) is per click; per
+    impression (bid × prob) B is far ahead. Recommended: add a short computed note to N02 §1.5.
+  - R11: quantified (453 auctions differ between the Part 1 winner and the displayed ad).
+  - R16: the formula can reproduce `prob` on the test set (after ÷10) and reconstruct the
+    displayed ad there: a strong check of R6 for Part 3; frame Part 3's "production error"
+    against prob's own log-loss.
+- Handoff for the next session (Part 3): decide R17 (small N02 edit) first; then R3 (training rows)
+  and R6 (test scale, with the R16 formula check); R2 (test clicks for evaluation only).

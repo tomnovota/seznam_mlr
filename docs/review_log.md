@@ -254,6 +254,9 @@ Template:
   Most likely intended as a didactic contrast (2.3 asks how the shares change), not a contradiction.
   Worth one sentence in the submission, so the interviewers see it was noticed.
 - 2026-12-23: a note is in N02 (result 1.1). Please confirm the wording.
+- Update 2026-12-24 (N03 §2.3): quantified. The displayed ad (= online winner, 380/380 clicks)
+  differs from the Part 1 winner in 453 of 1,000 auctions; online shares B 70.3 / A 15.5 / C 14.2 %
+  vs Part 1 26.2 / 35.8 / 38.0 %. The N02 note could cite these numbers.
 - Decision:
 
 ### R12 — Show all 1,000 per-auction prices in the submission (1.2)?
@@ -280,6 +283,11 @@ Template:
   best read as a stylised model where every displayed ad pays.
 - Options: state the difference and don't compare the totals / compare only on a like-for-like
   basis (e.g. Part 2 expected revenue vs Part 1 with prices × prob).
+- Result 2026-12-24 (N03 §2.5): stated as not comparable. Like-for-like (per-click charging,
+  expected under prob): bid-only ranking 4,881.98 vs online 4,643.44 (−4.9 %), but expected clicks
+  298.2 vs 377.7 (+27 %). Rests on prob being right for non-displayed ads (not checkable from
+  clicks). Worth discussing in the interview: quality ranking trades short-term revenue for clicks.
+- Decision (user, 2026-12-24): note the units difference (like-for-like comparison added as above).
 - Decision:
 
 ### R14 — Online price: reading of "second-ranked" and the edge cases
@@ -292,7 +300,23 @@ Template:
   doesn't cover a single bidder (no second-ranked) or ties in the online bid (N01 §6 found none in
   train).
 - Options: single bidder → price 0 per click, consistent with R4 (main) / mention a reserve.
-- Decision:
+- Decision (user, 2026-12-24): main answer price 0 per click (as R4); realized revenue main,
+  expected as a check (R15); note on units (R13).
+- Open (user question, 2026-12-24): also show how the seller could monetise single-bidder
+  auctions? Ad-hoc scale (session 4, to be reproduced in N03): 42 single-bidder auctions, 13 of
+  them clicked; charging those 13 winners their full bid would bring 233, the absolute ceiling.
+  Options: (a) a reserve per click r (as Part 1), (b) a reserve on the score bid × prob (a
+  quality-weighted floor: price per click = max(score₂, r) / prob₁; low-quality ads need a higher
+  bid), (c) charge only single-bidder auctions (non-standard, not recommended). A score reserve (b)
+  never changes *which* ad wins, only the price or unsold, so realized revenue stays computable
+  from the observed clicks (assuming bids don't react to r and clicks don't depend on the price).
+  A per-click reserve (a) can exclude the top-score ad (bid < r) and hand the slot to another ad,
+  whose click was never observed: only expected revenue is then available.
+  Recommendation: (b) as a short what-if after 2.5, revenue vs r with in-sample caveat.
+- Decision (user, 2026-12-24): (b) as a what-if after 2.5.
+- Result 2026-12-24 (N03 what-if): ceiling 233 realized / 178 expected. Best in-sample r = 1.3:
+  expected +0.86 % (realized +1.16 %), single-bidder +50.7, ≥ 2 bidders −10.9, 37 unsold; below
+  the r = 0 level from r = 2.3.
 
 ### R15 — Part 2.5 revenue: realized or expected?
 - Status: open
@@ -304,6 +328,9 @@ Template:
   actually displayed (380/380 clicks on the top online bid, N01 §6).
 - Options: realized as the main answer (it is "the revenue from the auctions") + expected as a
   check with an uncertainty band / expected only.
+- Decision (user, 2026-12-24): realized main, expected as a check.
+- Result 2026-12-24 (N03 §2.5): realized 4,548.17 (380 clicks); expected 4,643.44; difference
+  −0.38 sd (sd 248.5).
 - Decision:
 
 ### R16 — `prob` is an exact, round formula: the data look simulated
@@ -324,6 +351,29 @@ Template:
     identified. Whether to fit on all rows or only displayed ones is still R3.
   - R6: the formula gives another check of the test scale (raw ×10 features would push prob to
     ≈ 1). It is conditional on the same model producing the test data. To be done in Part 3.
+  - The test file lacks `prob`, but the formula can **reproduce it** for the test auctions (after
+    the R6 rescale). That gives a benchmark on test too, and lets us reconstruct which test ad
+    was displayed (the online winner) and check it against the 28 test clicks: a strong,
+    assumption-light check of both R6 and the formula. Raised 2026-12-24, not yet computed.
+  - Part 3.1 "what error in production": if clicks are Bernoulli(prob), the irreducible log-loss
+    is that of prob itself; our model's error = that + estimation error. Worth framing that way.
 - Options: say openly in the submission that the formula was recovered (shows rigour) / only
   report "prob ≈ logistic" without the exact constants.
+- Decision:
+
+### R17 — Part 1.5 willingness to pay: per click vs per impression
+- Status: open
+- Raised: 2026-12-24, session 4 (end-of-session review)
+- Where: Part 1.5 (N02 §1.5) vs Part 2 (N03 §2.2)
+- Observation: Part 2 confirms that bids are **per click** (the advertiser pays only on a click).
+  N02 §1.5 ranks WTP per click: B lowest (−5.0 % vs A within the same auction), C highest (not
+  significantly above A). Per **impression**, WTP = bid × prob, and B is far ahead: naive mean
+  online bid B 7.71 vs A 4.50, C 4.50 (N03 §2.2; not yet a within-auction comparison).
+- Why it matters: the answer to 1.5 flips with the unit. Part 1 itself treats the bid as a
+  payment per auction (no clicks), so within Part 1's framing the per-click answer stands. But an
+  interviewer may ask "who values the slot most?", and the per-impression answer is B.
+- Options: (a) keep N02 as is (the caveat is already there, as "if"); (b) update the N02 §1.5
+  caveat to state the per-impression ranking with numbers (optionally the same within-auction
+  regression on log(bid × prob)); (c) only mention it in the interview.
+- Recommendation: (b), a short addition, computed in N02 so it stays self-contained.
 - Decision:

@@ -190,18 +190,52 @@ def test_run_online_with_unit_probs_equals_part1():
         assert np.allclose(online[c], part1[c])
 
 
-def test_run_online_matches_scalar_on_random_auctions():
+def test_online_score_reserve():
+    probs = {"A": 0.2, "B": 0.5}
+    # Scores A 2.0, B 3.0. r = 1: no effect (B pays 2.0 / 0.5 = 4). r = 2.5: B pays 2.5 / 0.5 = 5.
+    assert online_second_price({"A": 10, "B": 6}, probs, reserve=1).price_per_click == {
+        "B": pytest.approx(4.0)
+    }
+    assert online_second_price({"A": 10, "B": 6}, probs, reserve=2.5).price_per_click == {
+        "B": pytest.approx(5.0)
+    }
+    # r = 3 equals B's score: still sold, B pays its whole bid. r = 3.5: unsold.
+    assert online_second_price({"A": 10, "B": 6}, probs, reserve=3).price_per_click == {
+        "B": pytest.approx(6.0)
+    }
+    assert online_second_price({"A": 10, "B": 6}, probs, reserve=3.5).winners == ()
+    # A single bidder pays the reserve per unit of score: r / p.
+    assert online_second_price({"B": 6}, probs, reserve=1.5).price_per_click == {
+        "B": pytest.approx(3.0)
+    }
+
+
+def test_run_online_reserve_keeps_winner_or_unsells():
+    bids = _wide([(10, 6, 8), (NAN, 13, NAN), (1, 2, NAN)])
+    probs = _wide([(0.1, 0.5, 0.25), (NAN, 0.3, NAN), (0.2, 0.5, NAN)])
+    base, r = run_online_auctions(bids, probs), run_online_auctions(bids, probs, reserve=2.5)
+    assert r["sold"].tolist() == [True, True, False]
+    assert r["price"].tolist() == pytest.approx([2.5 / 0.5, 2.5 / 0.3, 0.0])
+    assert r["expected_revenue"].tolist() == pytest.approx([2.5, 2.5, 0.0])
+    sold = r["sold"]  # where sold, the winner is the same as without the reserve
+    for c in ["win_A", "win_B", "win_C"]:
+        assert np.allclose(r.loc[sold, c], base.loc[sold, c])
+
+
+@pytest.mark.parametrize("reserve", [0.0, 1.0, 3.0])
+def test_run_online_matches_scalar_on_random_auctions(reserve):
     rng = np.random.default_rng(3)
     b = rng.integers(1, 30, size=(500, 3)).astype(float)
     b[rng.random(b.shape) < 0.3] = NAN
     b = b[~np.isnan(b).all(axis=1)]
     p = np.where(np.isnan(b), NAN, rng.uniform(0.05, 0.6, size=b.shape))
     bids, probs = _wide([tuple(r) for r in b]), _wide([tuple(r) for r in p])
-    out = run_online_auctions(bids, probs)
+    out = run_online_auctions(bids, probs, reserve=reserve)
     for i in bids.index:
-        ref = online_second_price(bids.loc[i].to_dict(), probs.loc[i].to_dict())
+        ref = online_second_price(bids.loc[i].to_dict(), probs.loc[i].to_dict(), reserve=reserve)
         assert tuple(c for c in "ABC" if out.loc[i, f"win_{c}"] > 0) == ref.winners
-        assert out.loc[i, "price"] == pytest.approx(np.mean(list(ref.price_per_click.values())))
+        expected = np.mean(list(ref.price_per_click.values())) if ref.winners else 0.0
+        assert out.loc[i, "price"] == pytest.approx(expected)
         assert out.loc[i, "price"] <= bids.loc[i].max()
 
 
