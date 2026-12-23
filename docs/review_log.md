@@ -21,7 +21,7 @@ Template:
 ---
 
 ### R1 — Test period comes *before* the training period
-- Status: open
+- Status: decided
 - Raised: 2026-12-22, setup session (ad-hoc pandas check, to be reproduced in a notebook)
 - Where: Part 3; `bids_train.csv` vs `bids_test.csv`
 - Observation: train timestamps span 2022-01-01 02:10:56 – 23:59:00; test spans
@@ -33,10 +33,10 @@ Template:
   78.56 s), matching 1,100 auctions over 24 h (78.55 s). Supports one continuous, simulated day
   with test = 00:00–02:09. Prices show no trend over the train day (Spearman with time 0.017,
   p = 0.59), which matters for whether the "past" test period is representative.
-- Decision:
+- Decision: (user, 2026-12-24, session 5) random 5-fold CV ×20 plus 5 contiguous time blocks; the test period is used as a held-out check. Result (N04 §3.1.2, §3.1.6): time blocks only slightly worse (excess log-loss 0.007 vs 0.004 for the chosen model); on test the model matches the formula (0.574 vs 0.576).
 
 ### R2 — `features_test.csv` contains a `click` column
-- Status: open
+- Status: decided
 - Raised: 2026-12-22, setup session (ad-hoc check)
 - Where: Part 3.2; translator note T7
 - Observation: the assignment says the test data come "without estimated click probabilities". The
@@ -45,10 +45,10 @@ Template:
 - Why it matters: it can be used to evaluate the model and to compare expected with realized
   revenue. It must **not** be used as a feature (leakage).
 - Options: ignore it / use it for evaluation only, stated explicitly.
-- Decision:
+- Decision: (user, 2026-12-24, session 5) evaluation only, never a feature. Used in N04 §3.0.2 (scale check) and §3.1.6 (held-out period).
 
 ### R3 — `click` depends on winning the auction
-- Status: open
+- Status: decided
 - Raised: 2026-12-22, setup session (ad-hoc check)
 - Where: Part 2 intro, Part 3.1
 - Observation: per the text, losers always have click = 0. In train, 620 auctions have 0 clicks and
@@ -57,7 +57,7 @@ Template:
   shown". The quantity the auction needs is the click probability *given display*.
 - Options: train on winners only / all rows with a win indicator / something else. Also: winners
   were chosen using `prob`, which may cause selection bias.
-- Decision:
+- Decision: (user, 2026-12-24, session 5) train on the 1,000 displayed ads only (380 clicks); prob used only to identify them. See R18 for the selection question.
 
 ### R4 — Missing bids mean the bidder didn't take part
 - Status: decided
@@ -106,7 +106,7 @@ Template:
 - Decision (user, 2026-12-24): interpretation accepted as written in N03 §2.1.
 
 ### R6 — Test features are on a ~10× larger scale than train (possible trap)
-- Status: open
+- Status: decided
 - Raised: 2026-12-23, session 2 initial scan (ad-hoc `uv run python` check, to be reproduced in a notebook)
 - Where: Part 3.2; `features_train.csv` vs `features_test.csv`
 - Observation: test/train ratio of means is 10.03 for `feature_1` (std ratio 9.98; per bidder
@@ -132,6 +132,12 @@ Template:
   `data_exploration_cleaning.md` §5.
 - Decision (partial, user): keep both versions in `joined_test.csv` (`*_div10` columns) and decide
   in Part 3.
+- Result 2026-12-24 (N04 §3.0.2, conditional on the train formula also generating test): raw
+  features give prob = 1.0 for every test row; 16 auctions tie at the top, and 15 of the 28 test
+  clicks fall on ads that can't have been displayed. ÷10: all 28 clicks on the top bid × prob ad,
+  no ties, expected clicks 27.2 vs 28 observed. Raw and ÷10 rank a different ad first in 57 of
+  100 auctions. Strong evidence for ÷10.
+- Decision: (user, 2026-12-24, session 5) test features ÷10, confirmed by the formula check (N04 §3.0.2).
 
 ### R7 — Ties at the top bid
 - Status: decided
@@ -174,7 +180,7 @@ Template:
   last in all. `idxmax` gives A 40.3, B 25.4, C 34.3: A and C swap.
 
 ### R8 — Clicks in train go only to the online-bid winner
-- Status: open
+- Status: decided
 - Raised: 2026-12-23, session 2 initial scan (ad-hoc check)
 - Where: Part 2, Part 3
 - Observation: all 380 clicked rows in train are the top `bid × prob` in their auction. Only 192
@@ -183,7 +189,7 @@ Template:
   using `prob`. Part 2 revenue can therefore be "realized" (price × click) or "expected"
   (price × prob). Displayed ads were selected by `prob`, so the training labels are only observed
   for those ads (selection bias, see R3).
-- Decision:
+- Decision: (user, 2026-12-24, session 5) used to define the labelled rows (R3). No further action.
 
 ### R9 — B's participation is selective (skips cheap auctions)
 - Status: decided
@@ -226,7 +232,7 @@ Template:
     click, not per impression.
 
 ### R10 — `prob` ≈ a logistic function of feature_1, feature_2, bidder; calibrated on displayed ads
-- Status: open
+- Status: decided
 - Raised: 2026-12-23, session 2 (N01 §4, §6)
 - Where: Part 2.1, Part 3.1
 - Observation: logit(prob) ~ f1 + f2 + bidder dummies gives R² = 0.9987 (without the bidder,
@@ -241,7 +247,7 @@ Template:
   dummies (B +0.53, C −0.19) were the per-bidder f1 weight in disguise. The wording of F4 in
   `data_exploration_cleaning.md` ("the bidder adds an effect beyond feature_1") is superseded;
   see R16.
-- Decision:
+- Decision: (user, 2026-12-24, session 5) bidder is a feature (3 fixed advertisers; caveat: no value for a new one). The chosen model is bidder + feature_2 (N04 §3.1.3, R20).
 
 ### R11 — Part 1 "winners" are not the ads that were actually displayed
 - Status: decided
@@ -387,3 +393,75 @@ Template:
   highest, A and C share the lowest place; per click (as asked) B lowest, C highest (≈ A).
   All-three auctions: mean bid × prob B 7.68, A 4.74, C 4.66. Wording approved by the user
   (2026-12-24): per click = the answer as asked, per impression = the second reading.
+
+### R18 — Labels exist only for displayed ads: who is labelled, and does it bias the model?
+- Status: decided
+- Raised: 2026-12-24, session 5 (Part 3 kickoff, user question)
+- Where: Part 3.1; N04 §3.0.1
+- Observation: 1,000 labelled rows (the displayed ads), 380 clicks: B 703 rows / 306 clicks,
+  A 155 / 39, C 142 / 35. Displayed rate per candidate: B 0.838, A 0.170, C 0.160. Within each
+  bidder the displayed and the losing ads cover almost the same prob and feature_1 ranges (e.g. A
+  displayed prob 0.144–0.330 vs lost 0.135–0.331), so selection mostly runs through the bid,
+  not through the click features.
+- Why it matters: background reasoning, not yet tested: the ads were chosen on bid and on
+  f1, f2 and bidder, which are observed. So for a model with the right form, fitting on the
+  displayed rows only is unbiased. The risks are (a) precision for A and C (≈ 35–39 clicks
+  each), (b) shared parameters dominated by B, (c) misspecification, which a weighting would
+  expose. Overlap looks good, so extrapolation is a small concern.
+- Options: unweighted fit with per-bidder terms / weighting the displayed rows to the
+  candidate mix (inverse displayed rate) as a sensitivity / shrinkage of per-bidder terms;
+  in production: a small exploration share of random display. Measure error on all candidates
+  (losers included) against the formula prob, which the clicks can't do.
+- Decision: (user, 2026-12-24, session 5) unweighted fit on displayed ads with per-bidder terms; reweighting as a check; error on losers measured against prob; exploration named as the production remedy. Result (N04 §3.1.5): reweighting changes little (B 0.848 → 0.851, f2 4.51 → 4.92) and makes the error vs prob slightly worse (0.009 → 0.011): no sign of misspecification.
+
+### R19 — 3.2.2 expected revenue under our own model may be optimistic
+- Status: open
+- Raised: 2026-12-24, session 5 (Part 3 kickoff; nothing computed)
+- Where: Part 3.2.2
+- Observation (background reasoning): expected revenue = Σ second-highest bid × p̂. Ranking by
+  p̂ favours ads whose p̂ is overestimated (winner's / optimizer's curse), so the revenue
+  computed with our own p̂ can sit above the revenue the same allocation would earn.
+- Options: report it with this caveat; check it against the formula prob on test (÷10, valid if
+  R6 holds) and against realized revenue where our winner equals the historically displayed ad.
+- Decision:
+
+### R20 — Model selection: criteria, and a rule revised after a first run
+- Status: decided
+- Raised: 2026-12-24, session 5 (N04 §3.1.2–3.1.3)
+- Where: Part 3.1
+- Observation: first run: random-CV log-loss on the displayed ads can't separate M2 (f1 + f2,
+  no bidder), M3 (bidder + f2) and M4 (bidder + f1 + f2). The pre-stated "simplest within one
+  SE" rule picked M2, which is far off on losing ads (MAE 0.049 vs prob, 192 changed winners).
+- Decision so far (user, 2026-12-24): selection uses click data only. Rule: (1) within one SE
+  of the best log-loss, (2) calibrated per advertiser (|z| < 2), (3) simplest. Criterion (2) was
+  added after the first run; stated openly in N04. The prob comparison on all candidates is
+  reported afterwards as verification, not used for the choice. Models added: M6 (per-bidder
+  slopes shrunk by L2, λ by nested inner CV) and a GBM benchmark. Metrics added: NE and AUC
+  (reported only). "MAE displayed" now uses out-of-fold predictions.
+- Result (N04): (2) removes M2 only just (z C = −2.01); chosen **M3**. M6 λ = 3, better than M5
+  (MAE lost 0.011 vs 0.017) but not better than M3 (0.007). GBM worst of the feature models
+  (log-loss 0.647, MAE 0.034, 99 changed winners). Verification agrees with M3.
+- For the user to judge: M2's exclusion rests on a borderline z. The supporting arguments are
+  structural (M1 ≫ M0) and, here only, the prob check.
+- Update 2026-12-24 (after R21 a, b): with folds stratified by bidder × click and a tuned GBM,
+  M3 has the best random-CV log-loss (0.640); M2 still fails (2) (z C = −2.01); M5, M6 and GBM
+  now inside the one-SE band. Verification: M3 MAE lost 0.007, 27 changed winners; M6 (λ = 0.3)
+  0.008 / 26; GBM (depth 1) 0.029 / 53.
+- Decision (user, 2026-12-24): M3 accepted, with the borderline z and the rule revision stated.
+
+### R21 — Part 3.1 methodological gaps that could be tightened
+- Status: decided
+- Raised: 2026-12-24, session 5 (user questions on tuning, imbalance, use of prob)
+- Where: Part 3.1; N04 §3.1.1–3.1.2
+- Observation: (a) the GBM benchmark has fixed hyperparameters (depth 2, learning rate 0.05,
+  min leaf 40); only the number of trees adapts via early stopping. (b) CV folds are stratified
+  by click only, not by bidder × click, so A/C counts vary a little across folds. (c) In the 620
+  no-click train auctions the displayed ad is inferred as the top bid × prob; consistent with
+  all 380 clicks but not directly verifiable.
+- Why it matters: (a) a critic may say the flexible benchmark wasn't given a fair chance; it is
+  0.009 above the floor vs 0.004 for the logistic models, so tuning is unlikely to change the
+  conclusion. (b) minor. (c) the training rows rest on this inference; stated as an assumption.
+- Options: (a) small nested grid for the GBM; (b) stratify by bidder × click; (c) state only.
+- Decision (user, 2026-12-24): (a) GBM tuned by nested inner 3-fold CV (depth, learning rate,
+  leaf size); (b) folds stratified by bidder × click (outer and inner); (c) stated as an
+  assumption. Done in N04; M3 still chosen (R20).

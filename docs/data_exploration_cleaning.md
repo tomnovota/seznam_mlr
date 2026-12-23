@@ -102,7 +102,11 @@ Regularised or distance-based models don't, unless standardised, and a scaler fi
 needs the test in train units anyway.
 
 **Conclusion:** the evidence strongly supports test = train × 10, probably a unit or export error,
-or a deliberate trap. **The decision is deferred to Part 3** (agreed). Both versions are prepared.
+or a deliberate trap. The decision was deferred to Part 3 and both versions prepared.
+
+**Decided in Part 3 (2026-12-24, N04 §3.0.2): test ÷10.** An independent check with the recovered
+formula (F4′): on ÷10 features all 28 test clicks fall on the top bid × prob ad (expected 27.2);
+on raw features every prob is 1.0 and 15 clicks would fall on ads that couldn't be displayed.
 
 ## 6. Cleaning and preparation (what was done)
 
@@ -113,7 +117,7 @@ or a deliberate trap. **The decision is deferred to Part 3** (agreed). Both vers
 | Missing bids | kept as "did not take part"; dropped when reshaping to long form | the assignment says not every bidder takes part; matches the features rows 1:1 |
 | Reshape | bids wide → long (one row per auction × participating bidder) | the unit the features file and Part 2 use |
 | Join | bids × features 1:1 on (auction_id, bidder_id), with a time-equality check | Part 2/3 input |
-| Test scale | raw `feature_1/2` kept; `feature_1_div10`, `feature_2_div10` **added** | the decision is deferred (R6) |
+| Test scale | raw `feature_1/2` kept; `feature_1_div10`, `feature_2_div10` **added** | decided in Part 3: ÷10 (R6, N04 §3.0.2) |
 
 Outputs (git-ignored, under `data/processed/`):
 
@@ -126,7 +130,7 @@ Outputs (git-ignored, under `data/processed/`):
 | Decision | Made by | Status |
 |---|---|---|
 | Two paired notebooks (bids, features), each covering train + test | user | decided |
-| Test scale: show the evidence now, keep both versions, decide in Part 3 | user | decided (R6 stays open) |
+| Test scale: show the evidence now, keep both versions, decide in Part 3 | user | decided; ÷10 chosen in Part 3 (R6) |
 | Load, reshape and join as tested functions in `seznam_mlr.data`; notebooks save processed CSVs | user | decided |
 | No outlier removal; missing bid = not taking part | proposed by AI on the evidence of B2, B7; confirmed by user | decided (2026-12-24) |
 | The cleaning stage takes no tie-break or single-bidder pricing decision | proposed by AI (method choices belong to Part 1); confirmed by user | decided (2026-12-24), R4/R7 |

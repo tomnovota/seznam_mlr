@@ -178,3 +178,34 @@ whole numbers 1–122, ~log-normal, within-auction correlation 0.85–0.89, B sk
 - Next step: Part 3 in a fresh session. Start with R3 (training rows), R6 (test scale, with the
   R16 formula check: reproduce prob on test and match the displayed ad to the 28 test clicks) and
   R2 (test clicks for evaluation only); then R1 (validation scheme) and R10 (bidder as feature).
+
+## 2026-12-24 — Session 5: Part 3.1 (click model)
+- Tool / AI: Claude Code (Opus 5.5) in VS Code
+- Goal: Part 3.1: define, fit and evaluate a click model; expected production error.
+- Done:
+  - User challenge at the start: was the plan anchored on the review-log list? Re-thought the
+    setup: feature choice made explicit (bid, time, competition, prob excluded with reasons);
+    error on the *losing* candidates added as a criterion; winner's-curse risk for 3.2.2 (R19).
+  - Notebook `04_part3_model.py`: §3.0 labelled rows, test scale check, decisions; §3.1 six
+    logistic specs, random + time-block CV, error vs prob on all candidates, chosen model,
+    calibration, reweighting, bootstrap, held-out test period.
+  - Updated earlier files: `data_exploration_cleaning.md` and N01 §7 (R6 decided: ÷10).
+- Results (all N04):
+  - 3.0: 1,000 labelled rows (B 703, A 155, C 142); displayed and lost ads overlap in features.
+    Test raw → prob 1.0 everywhere, 15/28 clicks impossible; ÷10 → 28/28 on the top ad (exp. 27.2).
+  - 3.1: CV can't separate M2–M4 (excess vs prob 0.004–0.005); on losers M2 MAE 0.049 and 191
+    changed winners vs M3 0.007 and 29. Chosen M3 (first run; confirmed by the revised rule): logit p = −10.94 + 4.51·f2 + 0.85·[B] − 0.07·[C].
+    Calibration slope 0.97; CV log-loss 0.640 (time blocks 0.644) vs floor 0.638; bootstrap sd of
+    p̂ 0.022 (B) – 0.037 (A, C); |p̂ − prob| 0.0086; test log-loss 0.574 vs formula 0.576.
+- Methodology discussion (user questions: test-set use, features, models, metrics, industry
+  practice). Agreed and done: click-only selection rule (log-loss one-SE + calibration per
+  advertiser + simplest), prob comparison as verification only; added M6 (shrunk per-bidder
+  slopes, nested λ) and a GBM benchmark; NE and AUC reported; OOF predictions in the
+  verification; disclosure that 3.0.2 used test clicks for preprocessing only.
+  Result: M3 still chosen (M2 out on C calibration z = −2.01, borderline); GBM worst (log-loss
+  0.647, 99 changed winners); M6 λ = 3, between M5 and M4. Changed winners for M3: 27 (OOF).
+- Follow-up (user questions on tuning, imbalance, <2 bidders, ÷10, uses of prob): R21 raised
+  and done: GBM tuned in nested CV (chose depth 1), folds stratified by bidder × click. M3 now
+  also best on log-loss (0.640); calibration slope 0.97; M6 λ poorly determined (0.3 vs 3).
+- Decisions: R1, R2, R3, R6, R8, R10, R18, R20 (M3), R21 decided (user).
+- Next step: Part 3.2 (predict on test, expected revenue, with R19 check).

@@ -479,7 +479,7 @@ print(
 )
 
 # %% [markdown]
-# **Finding (evidence for R6, decision deferred to Part 3).** Ordered by strength:
+# **Finding (evidence for R6; decided in Part 3: ÷10, N04 §3.0.2).** Ordered by strength:
 # - `feature_1` (no time pattern, so no assumption is needed): test/train median ratio per bidder is
 #   10.20 / 10.10 / 9.98 (A/B/C). After ÷10 the test distributions **can't be distinguished** from
 #   train (KS p = 0.33 / 0.24 / 0.79); raw, p < 1e-119.
