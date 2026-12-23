@@ -39,3 +39,7 @@ pythonpath = ["src"]
 # Every notebook is paired with a .py (percent format) file: the .py is what git tracks and
 # reviews; the .ipynb holds outputs locally and stays out of git.
 formats = "ipynb,py:percent"
+
+[tool.ruff.lint.per-file-ignores]
+# A bare expression at the end of a notebook cell is how the cell displays a table.
+"notebooks/*.py" = ["B018"]

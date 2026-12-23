@@ -56,7 +56,7 @@ Template:
 - Decision:
 
 ### R4 — Missing bids mean the bidder didn't take part
-- Status: open
+- Status: decided
 - Raised: 2026-12-22, setup session (ad-hoc check)
 - Where: Part 1
 - Observation: NaN counts in train are A 88, B 161, C 110. The (auction, bidder) pairs with a bid
@@ -64,7 +64,24 @@ Template:
 - Why it matters: second price and the win share depend on this. Auctions with a single bidder
   have no second bid, so their price is undefined; a reserve price may be needed.
 - Options: to be decided once the counts of single-bidder auctions and ties are computed.
-- Decision:
+- Update 2026-12-23 (session 2): train has 42 single-bidder auctions (A 16, B 9, C 17) and test 5.
+  The lone bid has median 13 (range 3–66), so these are not worthless slots. No reserve price is
+  visible: bids of 1 (2×) and 2 (22×) exist (ad-hoc check, session 2).
+- Seznam's perspective (background, auction theory): a real publisher would not give the slot away.
+  It sets a **reserve (floor) price r**: the winner pays max(second bid, r), and bids below r lose
+  (the slot then goes to a fallback such as a house ad or backfill network). With one bidder the
+  price is r. Myerson: for independent, regular values the revenue-optimal reserve solves
+  r − (1 − F(r))/f(r) = seller's own value, and it doesn't depend on the number of bidders. A
+  reserve also raises prices in multi-bidder auctions where the second bid < r. If set too high,
+  slots go unsold and advertisers may leave. Here, bids within an auction are strongly correlated
+  (Spearman 0.85–0.89), so the independent-values theory is only approximate.
+- Decision (user, 2026-12-23): main answer **price = 0** (rules as written, no reserve); also report
+  revenue without these auctions. For 1.4, fit the distribution on auctions with ≥ 2 bidders and
+  describe the zeros as a separate point mass. Open option: a short "what if Seznam had a reserve
+  price r" note or sensitivity (revenue vs r), to show the seller's view.
+- Decision (user, 2026-12-23): **include** the reserve-price what-if in the submission (Part 1.3:
+  revenue as a function of r, Seznam's view; caveat that bids are correlated, so Myerson is only
+  approximate).
 
 ### R5 — `feature_2` is constant within an auction
 - Status: open
@@ -73,4 +90,132 @@ Template:
 - Observation: `feature_2` has a single unique value per auction_id; `feature_1` varies by bidder.
 - Why it matters: it hints that feature_2 is a context or page factor and feature_1 is an
   ad-specific factor. To be investigated, not assumed.
+- Decision:
+
+### R6 — Test features are on a ~10× larger scale than train (possible trap)
+- Status: open
+- Raised: 2026-12-23, session 2 initial scan (ad-hoc `uv run python` check, to be reproduced in a notebook)
+- Where: Part 3.2; `features_train.csv` vs `features_test.csv`
+- Observation: test/train ratio of means is 10.03 for `feature_1` (std ratio 9.98; per bidder
+  A 10.13, B 10.06, C 9.97) and 9.37 for `feature_2`. feature_2 follows a smooth daily curve in
+  train (hourly mean 2.10 at 02h, up to 2.25 at 12h, down to 2.02 at 23h). The test covers only
+  00:00–02:09, so its lower level (≈2.04 after ÷10) fits that curve. Test auction 99 has
+  20.885 (→ 2.089 after ÷10); train auction 100 has 2.059, so the series is continuous across the
+  boundary.
+- Why it matters: a model fitted on train and applied to the raw test features would extrapolate
+  far outside the training range and give nonsense probabilities and revenue.
+- Options: rescale the test features ÷10 (justified by the evidence above, stated openly) / ask HR /
+  use features that don't depend on scale. Before deciding, check the distribution shapes after
+  rescaling (e.g. a KS test per bidder).
+- Update 2026-12-23 (N01 §7): after ÷10, feature_1 per bidder matches train (KS p = 0.33 / 0.24 /
+  0.79; raw p < 1e-119). The feature_2 scale fitted against a 24 h periodic curve is 9.81 / 9.93 /
+  9.98 for K = 1 / 2 / 3. At midnight, train end 2.0022 vs test start ÷10 1.9999. Summary in
+  `data_exploration_cleaning.md` §5.
+- Update 2026-12-23 (user question): the 23:59 ↔ 00:00 comparison is **not** a real-time neighbour
+  (24 h apart; test precedes train). It and the Fourier fit only hold if the daily cycle repeats,
+  which can't be verified on one day. Added an assumption-free check at the real boundary
+  02:09 → 02:10 (local line, both directions, 30–90 min windows): k = 9.98–10.06 (N01 §7, Check A).
+  Rescale direction: test ÷10, not train ×10, by convention. Reasons in
+  `data_exploration_cleaning.md` §5.
+- Decision (partial, user): keep both versions in `joined_test.csv` (`*_div10` columns) and decide
+  in Part 3.
+
+### R7 — Ties at the top bid
+- Status: decided
+- Raised: 2026-12-23, session 2 initial scan (ad-hoc check)
+- Where: Part 1.1–1.3
+- Observation: bids are integers (train 1–122). 108 of the 1,000 train auctions (test: 16 of 100)
+  have two or more bidders tied at the highest bid. There are 42 single-bidder auctions in train
+  and 5 in test.
+- Why it matters: the winner is undefined under a tie, which changes the win shares. The price is
+  unaffected (it equals the tied bid). Single-bidder auctions have no second bid.
+- Options: split wins fractionally (1/k each) / random tie-break with a seed / report the ties as a
+  separate category. For single bidders: price 0, the reserve, or exclusion from the price
+  distribution.
+- Discussion 2026-12-23 (session 2):
+  - **The data don't say who won a tied auction.** The bids file has only bids. (The clicks in
+    `features_train` follow online allocation, not the raw bid, so they can't settle Part 1 ties.)
+  - **What the winner is needed for:** only **1.1** (win shares) and the **2.3** comparison. Price
+    (1.2), revenue (1.3), distribution (1.4) and price over time (1.6) are unaffected: in a tie the
+    price equals the tied bid, whoever wins. 1.5 doesn't use winners.
+  - Size: 108 of 1,000 auctions, so up to 10.8 percentage points of win share depend on the rule.
+    Ties involve A 86×, B 63×, C 78×.
+  - Methods and risks:
+    - (a) **Fractional 1/k:** deterministic; equals the expected share under a fair random tie-break;
+      the shares sum to 100 %. Risk: non-integer "wins" (e.g. 412.5); implicitly assumes a fair
+      coin.
+    - (b) **Random tie-break with a seed:** realistic (one winner per auction). Risk: the answer
+      depends on the seed. Mitigate by reporting the mean ± sd over many seeds; the mean equals (a).
+    - (c) **Naive first-in-column (`idxmax`):** the hidden trap. It would silently give A all 86 ties
+      it is part of and B the other 22, with C winning none (ad-hoc check). A systematic bias
+      towards A.
+    - (d) **Tie-break by quality (`prob`, Part 2 data):** what ad systems do in practice. Risk:
+      mixes Part 2 information into Part 1, which says to use the bids file.
+    - (e) **"Tie / no winner" category:** honest, but the shares then don't sum to 100 %, and it
+      bends the assignment's definition (wins / all auctions).
+  - Recommendation: (a) as the main answer + (b) as a robustness check (mean ± sd) + a sentence on (c).
+- Decision (user, 2026-12-23): **(a) fractional 1/k as the main answer**, (b) seeded random
+  tie-break as a robustness check (mean ± sd over seeds), and a note on the (c) `idxmax` trap.
+
+### R8 — Clicks in train go only to the online-bid winner
+- Status: open
+- Raised: 2026-12-23, session 2 initial scan (ad-hoc check)
+- Where: Part 2, Part 3
+- Observation: all 380 clicked rows in train are the top `bid × prob` in their auction. Only 192
+  of them are also the top raw bid.
+- Why it matters: this confirms that the data were generated with online (bid × prob) allocation
+  using `prob`. Part 2 revenue can therefore be "realized" (price × click) or "expected"
+  (price × prob). Displayed ads were selected by `prob`, so the training labels are only observed
+  for those ads (selection bias, see R3).
+- Decision:
+
+### R9 — B's participation is selective (skips cheap auctions)
+- Status: open
+- Raised: 2026-12-23, session 2 (N00 §2)
+- Where: Part 1.5 (willingness to pay), Part 1.1 (win shares)
+- Observation: when B is missing, A and C bid lower (the others' median 10.5 vs 15.0, Mann-Whitney
+  p = 1.5e-8). B's participation rises from 0.754 to 0.944 across quintiles of the mean A/C bid. A's
+  and C's absences look random (p ≥ 0.43).
+- Why it matters: per-bidder bid averages compare different sets of auctions. B's bids come from
+  more valuable auctions, yet B's marginal bid distribution matches A's and C's (KS p ≥ 0.59). That
+  suggests B bids *lower* than the others within the same auction, which needs a paired check.
+- Options for 1.5: compare within the same auctions (paired / ranks / a mixed model with an auction
+  effect) / plain per-bidder averages, with this caveat stated.
+- Clarification 2026-12-23 (user question): 1.5 asks for **one ranking of the bidders overall**
+  (who has the highest WTP, who the lowest), not a winner per auction. Background: in a
+  second-price auction, bidding one's true value is a dominant strategy (Vickrey), so **bid ≈
+  valuation = willingness to pay**. Prices paid are set by the *other* bidders, and win rates
+  depend on participation, so neither measures WTP. The "within the same auction" comparison is
+  only the *method* that removes the "B shops only in expensive auctions" bias. The output is still
+  one number per bidder. Candidate measures (none computed yet):
+  - mean/median bid on the 683 auctions where all three bid;
+  - pairwise "share of shared auctions where X bids more than Y";
+  - regression log(bid) ~ auction fixed effect + bidder effect, which gives "X bids p % more than Y
+    in the same auction".
+  Report the naive per-bidder means too (A 17.66, B 17.86, C 18.22; N00 §3), with the caveat.
+- Decision:
+
+### R10 — `prob` ≈ a logistic function of feature_1, feature_2, bidder; calibrated on displayed ads
+- Status: open
+- Raised: 2026-12-23, session 2 (N01 §4, §6)
+- Where: Part 2.1, Part 3.1
+- Observation: logit(prob) ~ f1 + f2 + bidder dummies gives R² = 0.9987 (without the bidder,
+  0.782). On the displayed ads, mean prob 0.378 vs click rate 0.380, and it matches per bidder.
+- Why it matters: (a) the bidder carries information beyond feature_1, so whether the bidder id is
+  a legitimate feature in Part 3 is a design question (it is fine with only 3 fixed advertisers,
+  but it doesn't generalize to new ones). (b) `prob` is a strong reference model: our model should
+  be compared with it on the same displayed rows. (c) We could even fit the click model to imitate
+  `prob`, but the assignment asks for `click` as the target.
+- Decision:
+
+### R11 — Part 1 "winners" are not the ads that were actually displayed
+- Status: open
+- Raised: 2026-12-23, session 2 (N01 §6)
+- Where: Part 1 intro vs Part 2
+- Observation: Part 1 calls the data "records of past auctions" won by the highest bid. The same
+  auctions in `features_train` show that the displayed (clickable) ad was the top **online** bid in
+  all 380 clicked auctions; only 192 of those were also the top raw bid.
+- Why it matters: Part 1 is a stylised, bid-only view; the "real" historical allocation is Part 2's.
+  Most likely intended as a didactic contrast (2.3 asks how the shares change), not a contradiction.
+  Worth one sentence in the submission, so the interviewers see it was noticed.
 - Decision:
