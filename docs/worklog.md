@@ -226,5 +226,15 @@ whole numbers 1–122, ~log-normal, within-auction correlation 0.85–0.89, B sk
   clicks 1.000 vs temporal 0.058 / 1.56; **all 5 folds choose M2**, not M3 (calibration check
   loses power at 800 rows; pooled C 46.1 vs 35, z −2.01) → R23 (selection rule unstable), open.
   R19, R22 decided.
-- Next step: decide R23 (recommended: advertiser term as a design requirement, rerun nested CV);
-  then the submission notebook in a new session (R12, R16 open).
+- Part 3.2 + holdout + nested CV committed (1c7563a).
+- Decisions (user): R23 (a) keep M3, instability reported; R12 prices as a CSV in the zip with a
+  part shown; R16 state the recovered formula openly. No review items open.
+- Engineering: learners, CV, selection, nested CV and bootstrap moved to
+  `src/seznam_mlr/clickmodel.py`; long-table auction helpers to `auction.py`; disk cache
+  `src/seznam_mlr/cache.py` (key = settings + data + module source; `RECOMPUTE` flag). Folds and
+  bootstrap run in parallel (joblib, one thread per worker). 9 new tests (46 pass). N04 cold run
+  ≈ 47 s (was ≈ 10 min), warm ≈ 23 s; all outputs identical to before.
+  Side observation in a test: on a synthetic sample even the true probabilities can fail the
+  |z| < 2 per-advertiser check (B z = 2.08), which illustrates R23.
+- Next step (new session): the submission notebook (Parts 1–3, R12 CSV, R16), Czech
+  translation, ai_usage, final public-repo check.

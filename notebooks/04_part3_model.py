@@ -20,53 +20,57 @@
 # `prob` (the other model's estimate) and `click`; test has `click` but no `prob`.
 # Findings reused here are cited as N01 §n (`01_explore_features.py`) and N03 §n
 # (`03_part2_online.py`).
+#
+# Code: the learners, cross-validation and selection rule are in `src/seznam_mlr/clickmodel.py`,
+# the auction mechanics in `src/seznam_mlr/auction.py` (both tested in `tests/`). Slow results
+# are cached in `data/processed/cache/` (see `RECOMPUTE` below); a cold run takes ≈ 1 minute.
 
 # %%
+from functools import partial
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
-import statsmodels.formula.api as smf
-from scipy.special import expit, logit
-from sklearn.ensemble import HistGradientBoostingClassifier
+from scipy.special import logit
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import StratifiedKFold
 
-from seznam_mlr.auction import run_online_auctions
+from seznam_mlr import auction, clickmodel, data, model
+from seznam_mlr.auction import run_online_auctions_long, win_shares_long
+from seznam_mlr.cache import cached
+from seznam_mlr.clickmodel import (
+    FORMULA_W1,
+    LEARNERS,
+    SPECS,
+    bootstrap_predictions,
+    fit_glm,
+    formula_prob,
+    nested_cv,
+    oof_predictions,
+    row_log_loss,
+    scores,
+    select,
+)
 from seznam_mlr.data import BIDDERS, bids_to_long, join_bids_features, load_bids, load_features
-from seznam_mlr.model import fit_logistic_l2, predict_logistic
 from seznam_mlr.paths import DATA_PROCESSED
 
 pd.set_option("display.width", 120)
 pd.set_option("display.precision", 3)
 
 COLORS = {"A": "#257de0", "B": "#e0711f", "C": "#2a9d55"}  # as in N02/N03
-W1 = {"A": 0.2, "B": 0.5, "C": 0.1}  # per-bidder weight of feature_1 in prob (N03 §2.1.2)
-
-
-def formula_prob(df: pd.DataFrame, f1: str = "feature_1", f2: str = "feature_2") -> pd.Series:
-    """The other model's prob, recovered exactly on train (N03 §2.1.2)."""
-    return expit(-10 + 4 * df[f2] + df["bidder_id"].map(W1) * df[f1])
-
-
-def online_auctions(df: pd.DataFrame, prob_col: str) -> pd.DataFrame:
-    """Run the online auctions of a long table, ranking by bid × df[prob_col]."""
-    wide_b = df.pivot(index="auction_id", columns="bidder_id", values="bid")
-    wide_p = df.pivot(index="auction_id", columns="bidder_id", values=prob_col)
-    return run_online_auctions(wide_b[list(BIDDERS)], wide_p[list(BIDDERS)])
-
-
-def win_share(df: pd.DataFrame, res: pd.DataFrame) -> np.ndarray:
-    """Each row's share of the win in ``res``: 1 for the sole winner, 1/k under a k-way tie."""
-    shares = res[[f"win_{b}" for b in BIDDERS]].set_axis(BIDDERS, axis=1).stack()
-    return df.set_index(["auction_id", "bidder_id"]).index.map(shares).to_numpy()
-
-
 train = join_bids_features(bids_to_long(load_bids("train")), load_features("train"))
 test = join_bids_features(bids_to_long(load_bids("test")), load_features("test"))
 assert len(train) == 2641 and train["auction_id"].nunique() == 1000
 assert test["auction_id"].nunique() == 100 and "prob" not in test
 print(f"train rows {len(train)}, test rows {len(test)}")
+
+# Slow results (cross-validation, nested CV, bootstrap) are cached in data/processed/cache/,
+# keyed by their settings, the input data and the source code of the modules they use; a cold
+# run recomputes them (several minutes). RECOMPUTE = True forces a fresh run.
+RECOMPUTE = False
+cache = partial(
+    cached, data=[train, test], modules=[auction, clickmodel, data, model], recompute=RECOMPUTE
+)
 
 # %% [markdown]
 # ## 3.0 Data for the model
@@ -78,7 +82,7 @@ print(f"train rows {len(train)}, test rows {len(test)}")
 # (N01 §6). Rows of losing ads therefore say nothing about whether they *would* be clicked.
 
 # %%
-train["displayed"] = win_share(train, online_auctions(train, "prob"))
+train["displayed"] = win_shares_long(train, run_online_auctions_long(train, "prob"))
 assert train["displayed"].isin([0, 1]).all()  # no ties at the top score in train (N01 §6)
 train["displayed"] = train["displayed"].astype(int)
 assert train.groupby("auction_id")["displayed"].sum().eq(1).all()
@@ -139,8 +143,8 @@ test["prob_div10"] = formula_prob(test, "feature_1_div10", "feature_2_div10")
 rows = []
 for scale in ["raw", "div10"]:
     col = f"prob_{scale}"
-    res = online_auctions(test, col)
-    share = win_share(test, res)
+    res = run_online_auctions_long(test, col)
+    share = win_shares_long(test, res)
     top = share > 0  # the predicted displayed ad, or one of the ads tied for the top
     rows.append(
         {
@@ -244,126 +248,9 @@ assert test.groupby("auction_id")["displayed"].sum().eq(1).all()
 # so its click is a real label.
 
 # %%
-SPECS = {
-    "M0 constant": "click ~ 1",
-    "M1 bidder": "click ~ C(bidder_id)",
-    "M2 f1 + f2 (no bidder)": "click ~ feature_1 + feature_2",
-    "M3 bidder + f2": "click ~ C(bidder_id) + feature_2",
-    "M4 bidder + f1 + f2": "click ~ C(bidder_id) + feature_1 + feature_2",
-    "M5 bidder × f1 + f2": "click ~ C(bidder_id) + C(bidder_id):feature_1 + feature_2",
-}
-
-
-def fit(formula: str, data: pd.DataFrame, weights: np.ndarray | None = None):
-    """Binomial GLM with logit link; ``weights`` are frequency-like weights (sensitivity only)."""
-    return smf.glm(formula, data, family=sm.families.Binomial(), var_weights=weights).fit()
-
-
-def glm_learner(formula: str):
-    def learn(df: pd.DataFrame):
-        m = fit(formula, df)
-        return lambda new: m.predict(new).to_numpy()
-
-    return learn
-
-
-def strata(df: pd.DataFrame) -> pd.Series:
-    """Fold strata: bidder × click, so every fold keeps each advertiser's clicks and non-clicks."""
-    return df["bidder_id"] + df["click"].astype(str)
-
-
-def design_m6(df: pd.DataFrame) -> np.ndarray:
-    """[1, B, C, f2, f1, f1·A, f1·B, f1·C]; features centred by fixed constants for conditioning
-    (the unpenalised intercept and bidder terms absorb the shift, so the model is unchanged)."""
-    b = df["bidder_id"].to_numpy()
-    f1 = df["feature_1"].to_numpy() - 1.5
-    f2 = df["feature_2"].to_numpy() - 2.1
-    cols = [np.ones(len(df)), b == "B", b == "C", f2, f1]
-    cols += [f1 * (b == k) for k in BIDDERS]
-    return np.column_stack(cols).astype(float)
-
-
-M6_PENALISED = np.array([0, 0, 0, 0, 0, 1, 1, 1], dtype=float)  # only the per-bidder deviations
-M6_LAMBDAS = [0.1, 0.3, 1, 3, 10, 30, 100, 1000]
-
-
-def learn_m6(df: pd.DataFrame):
-    """Fit M6 with λ chosen by an inner stratified 5-fold CV on ``df`` only."""
-    X, y = design_m6(df), df["click"].to_numpy()
-    inner = StratifiedKFold(5, shuffle=True, random_state=0)
-    cv_loss = {
-        lam: sum(
-            row_log_loss(
-                y[te], predict_logistic(X[te], fit_logistic_l2(X[tr], y[tr], lam * M6_PENALISED))
-            ).sum()
-            for tr, te in inner.split(X, strata(df))
-        )
-        for lam in M6_LAMBDAS
-    }
-    lam = min(cv_loss, key=cv_loss.get)
-    beta = fit_logistic_l2(X, y, lam * M6_PENALISED)
-    predict = lambda new: predict_logistic(design_m6(new), beta)
-    predict.lam, predict.beta = lam, beta
-    return predict
-
-
-GBM_GRID = [
-    {"max_depth": depth, "learning_rate": lr, "min_samples_leaf": leaf}
-    for depth in (1, 2, 3)
-    for lr in (0.03, 0.1)
-    for leaf in (20, 50)
-]
-
-
-def gbm_X(new: pd.DataFrame) -> np.ndarray:
-    codes = new["bidder_id"].map({"A": 0, "B": 1, "C": 2})
-    return np.column_stack([new["feature_1"], new["feature_2"], codes])
-
-
-def gbm(params: dict) -> HistGradientBoostingClassifier:
-    return HistGradientBoostingClassifier(
-        **params,
-        max_iter=500,
-        early_stopping=True,
-        validation_fraction=0.2,
-        n_iter_no_change=20,
-        categorical_features=[2],
-        random_state=0,
-    )
-
-
-def learn_gbm(df: pd.DataFrame):
-    """GBM with depth, learning rate and leaf size chosen by an inner 3-fold CV on ``df`` only
-    (the number of trees by early stopping)."""
-    X, y = gbm_X(df), df["click"].to_numpy()
-    inner = list(StratifiedKFold(3, shuffle=True, random_state=0).split(X, strata(df)))
-    cv_loss = [
-        sum(
-            row_log_loss(y[te], gbm(g).fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]).sum()
-            for tr, te in inner
-        )
-        for g in GBM_GRID
-    ]
-    params = GBM_GRID[int(np.argmin(cv_loss))]
-    clf = gbm(params).fit(X, y)
-    predict = lambda new: clf.predict_proba(gbm_X(new))[:, 1]
-    predict.params = params
-    return predict
-
-
-LEARNERS = {name: glm_learner(f) for name, f in SPECS.items()}
-LEARNERS["M6 bidder × f1 + f2, shrunk"] = learn_m6
-LEARNERS["GBM f1, f2, bidder"] = learn_gbm
-COMPLEXITY = list(LEARNERS)  # the order above = simple → complex
-
-
-def row_log_loss(y: np.ndarray, p: np.ndarray) -> np.ndarray:
-    p = np.clip(p, 1e-12, 1 - 1e-12)
-    return -(y * np.log(p) + (1 - y) * np.log(1 - p))
-
-
-def scores(y, p) -> dict:
-    return {"log_loss": float(row_log_loss(y, p).mean()), "brier": float(np.mean((y - p) ** 2))}
+# The learners live in src/seznam_mlr/clickmodel.py (tested in tests/test_clickmodel.py).
+for name in LEARNERS:
+    print(f"{name:30s} {SPECS.get(name, 'see clickmodel.py (learn_m6 / learn_gbm)')}")
 
 
 # %% [markdown]
@@ -397,65 +284,14 @@ def scores(y, p) -> dict:
 
 
 # %%
-def cv_folds(scheme: str, data: pd.DataFrame, n_rep: int):
-    if scheme == "random":
-        for rep in range(n_rep):
-            skf = StratifiedKFold(5, shuffle=True, random_state=rep)
-            for k, (tr, te) in enumerate(skf.split(data, strata(data))):
-                yield rep, k, tr, te
-    else:
-        blocks = np.array_split(np.arange(len(data)), 5)  # data is sorted by time
-        for k, te in enumerate(blocks):
-            yield 0, k, np.setdiff1d(np.arange(len(data)), te), te
-
-
-def oof_predictions(scheme: str, data: pd.DataFrame, n_rep: int = 20) -> dict[str, np.ndarray]:
-    """Out-of-fold predictions per model: shape (repeats, rows)."""
-    n_rep = n_rep if scheme == "random" else 1
-    out = {name: np.full((n_rep, len(data)), np.nan) for name in LEARNERS}
-    for rep, _, tr, te in cv_folds(scheme, data, n_rep):
-        for name, learn in LEARNERS.items():
-            out[name][rep, te] = learn(data.iloc[tr])(data.iloc[te])
-    return out
-
-
-def select(data: pd.DataFrame, oof_random: dict[str, np.ndarray]) -> tuple[pd.DataFrame, str]:
-    """The selection rule: (1) one-SE band on log-loss, (2) |z| < 2 per advertiser, (3) simplest."""
-    y = data["click"].to_numpy()
-    loss = {n: row_log_loss(y, p).mean(axis=0) for n, p in oof_random.items()}
-    best = min(loss, key=lambda n: loss[n].mean())
-    table = pd.DataFrame(
-        {
-            n: {
-                "Δ log-loss vs best": (loss[n] - loss[best]).mean(),
-                "se of Δ": (loss[n] - loss[best]).std(ddof=1) / np.sqrt(len(y)),
-            }
-            for n in LEARNERS
-        }
-    ).T
-    for b in BIDDERS:
-        m = (data["bidder_id"] == b).to_numpy()
-        for n, pred in oof_random.items():
-            p = pred.mean(axis=0)[m]
-            table.loc[n, f"z {b}"] = (y[m].sum() - p.sum()) / np.sqrt((p * (1 - p)).sum())
-    table["(1) within 1 SE"] = table["Δ log-loss vs best"] <= table["se of Δ"]
-    table["(2) calibrated per advertiser"] = (
-        table[[f"z {b}" for b in BIDDERS]].abs().max(axis=1) < 2
-    )
-    passing = [
-        n
-        for n in COMPLEXITY
-        if table.loc[n, "(1) within 1 SE"] and table.loc[n, "(2) calibrated per advertiser"]
-    ]
-    return table, passing[0]
-
-
 y_d = d["click"].to_numpy()
 ref_row = row_log_loss(y_d, d["prob"].to_numpy())
 H_BASE = float(row_log_loss(y_d, np.full(len(d), y_d.mean())).mean())  # entropy of base rate
 oof, cv_rows = {}, []
 for scheme in ["random", "time blocks"]:
-    oof[scheme] = oof_predictions(scheme, d)
+    oof[scheme] = cache(
+        f"oof_{scheme}", partial(oof_predictions, scheme, d, 20), {"scheme": scheme, "n_rep": 20}
+    )
     for name, pred in oof[scheme].items():
         assert not np.isnan(pred).any()
         loss_row = row_log_loss(y_d, pred).mean(axis=0)  # per row, averaged over repeats
@@ -534,7 +370,7 @@ print(f"(3) simplest passing both → chosen: {CHOSEN}")
 fits = {name: learn(d) for name, learn in LEARNERS.items()}
 print(f"M6 on all 1,000 displayed ads: λ = {fits['M6 bidder × f1 + f2, shrunk'].lam}")
 print(f"GBM on all 1,000 displayed ads: {fits['GBM f1, f2, bidder'].params}")
-res_prob = online_auctions(train, "prob")
+res_prob = run_online_auctions_long(train, "prob")
 win_cols = [f"win_{b}" for b in BIDDERS]
 key = train.set_index(["auction_id", "bidder_id"]).index
 d_key = d.set_index(["auction_id", "bidder_id"]).index
@@ -545,7 +381,7 @@ for name, predict in fits.items():
     shown = train["displayed"].to_numpy() == 1
     p_hat[shown] = oof_map.reindex(key[shown]).to_numpy()
     err = p_hat - train["prob"].to_numpy()
-    res = online_auctions(train.assign(p_hat=p_hat), "p_hat")
+    res = run_online_auctions_long(train.assign(p_hat=p_hat), "p_hat")
     changed = res[win_cols].to_numpy().argmax(1) != res_prob[win_cols].to_numpy().argmax(1)
     rows.append(
         {
@@ -583,7 +419,7 @@ print(allc.round(4).to_string())
 
 # %%
 assert CHOSEN == "M3 bidder + f2"  # the text below describes this model
-model = fit(SPECS[CHOSEN], d)
+model = fit_glm(SPECS[CHOSEN], d)
 
 # %% [markdown]
 # ### 3.1.4 The chosen model
@@ -601,7 +437,7 @@ coef = pd.DataFrame(
         "p": model.pvalues,
     }
 )
-level = (d["bidder_id"].map(W1) * d["feature_1"]).groupby(d["bidder_id"]).mean()
+level = (d["bidder_id"].map(FORMULA_W1) * d["feature_1"]).groupby(d["bidder_id"]).mean()
 coef["formula"] = [-10 + level["A"], level["B"] - level["A"], level["C"] - level["A"], 4.0]
 print(coef.round(3).to_string())
 print(
@@ -708,7 +544,7 @@ w = w / w.mean()
 rows = []
 for name in [CHOSEN, "M5 bidder × f1 + f2"]:
     for label, weights in [("unweighted", None), ("weighted", w)]:
-        m = fit(SPECS[name], d, weights)
+        m = fit_glm(SPECS[name], d, weights)
         err = m.predict(train).to_numpy() - train["prob"].to_numpy()
         rows.append(
             {
@@ -751,7 +587,9 @@ for name, part in [("past", past), ("future", future)]:
         f"feature_2 {part['feature_2'].min():.3f}–{part['feature_2'].max():.3f}"
     )
 
-oof_past = oof_predictions("random", past, n_rep=10)
+oof_past = cache(
+    "oof_past", partial(oof_predictions, "random", past, 10), {"n_past": N_PAST, "n_rep": 10}
+)
 sel_past, chosen_past = select(past, oof_past)
 print(sel_past.round(3).to_string())
 print(f"chosen on the past alone: {chosen_past}")
@@ -793,7 +631,7 @@ print(
     f"{below.sum()} of {len(future)}; their click rate {future.loc[below, 'click'].mean():.3f} "
     f"vs {future.loc[~below, 'click'].mean():.3f} for the rest"
 )
-m3_past = fit(SPECS["M3 bidder + f2"], past)
+m3_past = fit_glm(SPECS["M3 bidder + f2"], past)
 ci = m3_past.conf_int().loc["feature_2"]
 print(
     f"M3 fitted on the past: feature_2 slope {m3_past.params['feature_2']:.2f} "
@@ -819,15 +657,9 @@ for label, pr in [
 # sizes as the temporal holdout, so the two differ only in random vs temporal split.
 
 # %%
-outer = StratifiedKFold(5, shuffle=True, random_state=100)
-p_nested = np.full(len(d), np.nan)
-chosen_per_fold = []
-for k, (tr, te) in enumerate(outer.split(d, strata(d))):
-    part_tr, part_te = d.iloc[tr], d.iloc[te]
-    _, chosen_k = select(part_tr, oof_predictions("random", part_tr, n_rep=10))
-    chosen_per_fold.append(chosen_k)
-    p_nested[te] = LEARNERS[chosen_k](part_tr)(part_te)
-assert not np.isnan(p_nested).any()
+p_nested, chosen_per_fold = cache(
+    "nested_cv", partial(nested_cv, d, 5, 10, 100), {"n_outer": 5, "n_rep_inner": 10, "seed": 100}
+)
 print("chosen in each outer fold:", chosen_per_fold)
 
 loss_nested = row_log_loss(y_d, p_nested)
@@ -935,11 +767,11 @@ for b in BIDDERS:
 #    (3.0.2), so this rests on that check.
 
 # %%
-rng = np.random.default_rng(0)
-boot = np.empty((1000, len(train)))
-for i in range(len(boot)):
-    sample = d.iloc[rng.integers(0, len(d), len(d))]
-    boot[i] = fit(SPECS[CHOSEN], sample).predict(train).to_numpy()
+boot = cache(
+    "boot_train",
+    partial(bootstrap_predictions, SPECS[CHOSEN], d, train, 1000, 0),
+    {"model": CHOSEN, "n_boot": 1000, "seed": 0},
+)
 boot_sd = boot.std(axis=0)
 lo, hi = np.percentile(boot, [2.5, 97.5], axis=0)
 covered = (train["prob"].to_numpy() >= lo) & (train["prob"].to_numpy() <= hi)
@@ -1105,7 +937,7 @@ test[["auction_id", "bidder_id", "bid", "p_hat"]].head(6)
 #   the auctions (winners and prices change with p̂).
 
 # %%
-res_hat = online_auctions(test, "p_hat")
+res_hat = run_online_auctions_long(test, "p_hat")
 assert (res_hat["n_tied"] <= 1).all()  # no tie at the top score
 exp_rev = res_hat["expected_revenue"].sum()
 click_sd = np.sqrt(
@@ -1121,16 +953,18 @@ win_share_hat = res_hat[[f"win_{b}" for b in BIDDERS]].mean().rename("win share"
 print(win_share_hat.round(3).to_string())
 
 # %%
-rng = np.random.default_rng(1)
-boot_rev = np.empty(1000)
-boot_true = np.empty(1000)
-for i in range(len(boot_rev)):
-    m_b = fit(SPECS[CHOSEN], d.iloc[rng.integers(0, len(d), len(d))])
-    t_b = test.assign(p_b=m_b.predict(test).to_numpy())
-    r_b = online_auctions(t_b, "p_b")
+boot_test = cache(
+    "boot_test",
+    partial(bootstrap_predictions, SPECS[CHOSEN], d, test, 1000, 1),
+    {"model": CHOSEN, "n_boot": 1000, "seed": 1},
+)
+p_true = test.pivot(index="auction_id", columns="bidder_id", values="prob_div10")[list(BIDDERS)]
+boot_rev = np.empty(len(boot_test))
+boot_true = np.empty(len(boot_test))
+for i, p_b in enumerate(boot_test):
+    r_b = run_online_auctions_long(test.assign(p_b=p_b), "p_b")
     boot_rev[i] = r_b["expected_revenue"].sum()
     # the same allocation and prices, valued with the formula prob of each winner (R19)
-    p_true = test.pivot(index="auction_id", columns="bidder_id", values="prob_div10")[list(BIDDERS)]
     shares = r_b[[f"win_{b}" for b in BIDDERS]].to_numpy()
     boot_true[i] = (
         r_b["price"].to_numpy() * (shares * np.nan_to_num(p_true.to_numpy())).sum(1)
@@ -1168,7 +1002,7 @@ p_true_w = test.pivot(index="auction_id", columns="bidder_id", values="prob_div1
 true_of_ours = (
     res_hat["price"].to_numpy() * (shares_hat * np.nan_to_num(p_true_w.to_numpy())).sum(1)
 ).sum()
-res_hist = online_auctions(test, "prob_div10")
+res_hist = run_online_auctions_long(test, "prob_div10")
 clicks_w = test.pivot(index="auction_id", columns="bidder_id", values="click")[list(BIDDERS)]
 shares_hist = res_hist[[f"win_{b}" for b in BIDDERS]].to_numpy()
 realized_hist = (

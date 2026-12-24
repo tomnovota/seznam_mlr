@@ -209,3 +209,20 @@ def run_online_auctions(
     assert (price_each <= winner_bid + 1e-9)[shares > 0].all()
     assert np.allclose(out["expected_revenue"], score_price)
     return out
+
+
+def run_online_auctions_long(df: pd.DataFrame, prob_col: str) -> pd.DataFrame:
+    """``run_online_auctions`` on a long table (one row per auction × bidder, columns
+    auction_id, bidder_id, bid and ``prob_col``); one result row per auction_id."""
+    wide_b = df.pivot(index="auction_id", columns="bidder_id", values="bid")
+    wide_p = df.pivot(index="auction_id", columns="bidder_id", values=prob_col)
+    cols = [b for b in BIDDERS if b in wide_b.columns]
+    return run_online_auctions(wide_b.reindex(columns=cols), wide_p.reindex(columns=cols), cols)
+
+
+def win_shares_long(df: pd.DataFrame, res: pd.DataFrame) -> np.ndarray:
+    """Each row's share of the win in ``res`` (from ``run_online_auctions_long``), aligned with
+    the rows of ``df``: 1 for the sole winner, 1/k under a k-way tie, 0 otherwise."""
+    cols = [c for c in res.columns if c.startswith("win_")]
+    shares = res[cols].set_axis([c[4:] for c in cols], axis=1).stack()
+    return df.set_index(["auction_id", "bidder_id"]).index.map(shares).to_numpy(dtype=float)

@@ -269,7 +269,7 @@ Template:
   where the per-click reality changes the meaning.
 
 ### R12 — Show all 1,000 per-auction prices in the submission (1.2)?
-- Status: open
+- Status: decided
 - Raised: 2026-12-23, session 3 (Part 1 wrap-up)
 - Where: Part 1.2; `notebooks/02_part1_auctions.py`; submission notebook
 - Observation: 1.2 asks for the price in *each* auction. N02 shows a summary, three example
@@ -279,7 +279,7 @@ Template:
   `to_string`) and also attach a CSV in the zip; (b) summary + CSV only; (c) summary + per-auction
   plot (1.6 already plots every price).
 - Recommendation: (a) for the zip, keep the summary in the public repo version.
-- Decision:
+- Decision: (user, 2026-12-24, session 5) write all per-auction prices to a CSV shipped in the zip; the notebook refers to it and shows a part of it.
 
 ### R13 — Bid units: per click (Part 2) vs per auction (Part 1)
 - Status: decided
@@ -343,7 +343,7 @@ Template:
 - Decision:
 
 ### R16 — `prob` is an exact, round formula: the data look simulated
-- Status: open
+- Status: decided
 - Raised: 2026-12-23, session 4 (N03 §2.1.2)
 - Where: Part 2.1, Part 3
 - Observation: logit(prob) = −10 + 4·feature_2 + w·feature_1 with w = A 0.2, B 0.5, C 0.1,
@@ -368,7 +368,7 @@ Template:
     is that of prob itself; our model's error = that + estimation error. Worth framing that way.
 - Options: say openly in the submission that the formula was recovered (shows rigour) / only
   report "prob ≈ logistic" without the exact constants.
-- Decision:
+- Decision: (user, 2026-12-24, session 5) yes: state openly in the submission that the formula was recovered (Part 3 relies on it).
 
 ### R17 — Part 1.5 willingness to pay: per click vs per impression
 - Status: decided
@@ -502,7 +502,7 @@ Template:
   "inside the range" counterpart (N04 §3.1.6a): excess 0.004 vs 0.058 (temporal).
 
 ### R23 — The selection rule is unstable: on 80 % subsets it picks M2, not M3
-- Status: open
+- Status: decided
 - Raised: 2026-12-24, session 5 (N04 §3.1.6a, nested random CV)
 - Where: Part 3.1; selection rule of §3.1.2
 - Observation: in all 5 outer folds (800 rows each) the rule picks M2 (f1 + f2, no bidder): with
@@ -521,5 +521,4 @@ Template:
       log-loss comparison).
 - Recommendation: (b) with the instability reported, as it is a domain reason, not a threshold;
   then rerun the nested CV to confirm stability. Said openly as a change after seeing the result.
-- Decision:
-
+- Decision: (user, 2026-12-24, session 5) (a): keep M3 and report the instability openly (text in N04 §3.1.6a).
