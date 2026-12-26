@@ -522,3 +522,37 @@ Template:
 - Recommendation: (b) with the instability reported, as it is a domain reason, not a threshold;
   then rerun the nested CV to confirm stability. Said openly as a change after seeing the result.
 - Decision: (user, 2026-12-24, session 5) (a): keep M3 and report the instability openly (text in N04 §3.1.6a).
+
+### R24 — How the choice of M3 is told: the comparison with `prob` did influence it
+- Status: decided
+- Raised: 2026-12-24, session 6 (planning the submission notebook)
+- Where: Part 3.1; N04 §3.1.2–3.1.3; R20, R23
+- Observation: N04 §3.1.3 says the check against `prob` on all candidates was "not used for the
+  choice". But per R20, the first rule picked M2, the same first run showed M2 far off `prob` on
+  the losing ads (MAE 0.049, 192 changed winners), and only then was the calibration criterion
+  added, which removes M2 at z = −2.01. So `prob` influenced the choice, at least indirectly.
+- Why it matters: "selected on clicks only" is hard to defend in the interview, more so because
+  the rule picks M2 in all 5 nested folds (R23).
+- Options: (a) keep the three-step rule and its disclosure; (b) say it directly: clicks alone
+  can't separate M2 and M3; M3 is chosen because the auction compares advertisers, so it needs an
+  advertiser term, and the comparison with `prob` on the losing ads supports this.
+- Recommendation: (b). The model stays M3; only the explanation changes.
+- Decision: (user, 2026-12-24, session 6) (b), by accepting the proposed outline; used in
+  `submission/ad_auctions.py` §3.1.
+
+### R25 — Submission 3.1: why time and feature_1 are left out
+- Status: decided
+- Raised: 2026-12-26, session 7 (user feedback on the draft)
+- Where: `submission/ad_auctions.py` §3.1 (ad-hoc check on train, to be reproduced in the notebook)
+- Observation: the draft excludes time because of the test hours, which ties 3.1 to the test set,
+  and it doesn't show bidder + feature_1 + feature_2, which has the nominally best CV log-loss
+  (0.6394 vs 0.6396 for the chosen model; difference 0.0001, se 0.0014).
+  - Time: useful without feature_2 (LR p = 4e-5), nothing on top of it (p = 0.76). The reverse also
+    holds (feature_2 on top of time: p = 0.98), so clicks can't say which is the real driver;
+    feature_2 is 98 % a quadratic curve of time.
+  - feature_1: strong without the bidder (p = 3e-8), nothing significant on top of it (p = 0.17).
+- Options: (a) keep bidder + feature_2 and show these candidates and tests; (b) switch to
+  bidder + feature_1 + feature_2; (c) add time.
+- Recommendation: (a).
+- Decision: (user, 2026-12-26, session 7) (a). The candidates and tests are now in
+  `submission/ad_auctions.py` §3.1, which no longer refers to the test set.

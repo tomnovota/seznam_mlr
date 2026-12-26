@@ -238,3 +238,34 @@ whole numbers 1–122, ~log-normal, within-auction correlation 0.85–0.89, B sk
   |z| < 2 per-advertiser check (B z = 2.08), which illustrates R23.
 - Next step (new session): the submission notebook (Parts 1–3, R12 CSV, R16), Czech
   translation, ai_usage, final public-repo check.
+
+## 2026-12-24 — Session 6: submission notebook
+- Tool / AI: Claude Code (Opus 5.6) in VS Code
+- Goal: condense Parts 1–3 into one self-contained notebook for the reviewers.
+- Done: `submission/ad_auctions.py` (paired `.ipynb`, HTML copy and zip are git-ignored). One
+  auction function covers Parts 1 and 2; it doesn't import `seznam_mlr`.
+- Checks: the inlined function equals the tested package function on train for reserves 0, 1.3
+  and 4; the notebook from the zip reruns in a clean folder with identical outputs; 46 tests pass.
+- Results: same answers as N02–N04. Differences by design: CV uses 5 repeats and a smaller GBM
+  grid (GBM log-loss 0.643); model errors on all ads use the full fit (29 changed winners).
+- Decisions (user): English, no Czech translation; no mention of AI use and no repo link in the
+  submission; cuts as proposed (Part 1 reserve price, M1, M4, M6, reweighting, nested CV).
+- Open items: none new; R24 decided.
+- Next step (proposed): the user reviews the notebook, then sends the zip.
+
+## 2026-12-26 — Session 7: submission notebook revised after user feedback
+- Tool / AI: Claude Code (Opus 5.6) in VS Code
+- Goal: apply the user's section-by-section feedback to `submission/ad_auctions.py`.
+- Done: data exploration at the start; tie mechanism with 1,000 random draws; minimum price study
+  back in 1.3; random samples covering every case; each statistical test named with its reason;
+  Ljung-Box, Kruskal-Wallis and autocorrelation in 1.6; steps to the prob formula in 2.1; first and
+  second bidder in 2.4; 11 candidate models and likelihood-ratio tests in 3.1; production error split
+  into A (CV, main), B (evening), C (bootstrap); 3.2.1 and 3.2.2 as in the assignment, with
+  predictions compared with the formula. The user's direct edits of the `.ipynb` were merged.
+- Results (all from the executed submission notebook): earlier answers unchanged. New: minimum price
+  r = 4 gives +0.96 % also out of sample (per click r = 1.3: +0.86 %, out of sample +0.75 %); time
+  adds nothing to feature_2 (p = 0.76), feature_1 nothing significant to the bidder (p = 0.17).
+- Checks: inlined auction function = package function; zip reruns in a clean folder with
+  identical outputs; 46 tests pass.
+- Decisions (user): keep bidder + feature_2 (R25); full minimum price study in 1.3, short in 2.5.
+- Next step (proposed): user review, commit, send the zip.
