@@ -283,3 +283,8 @@ whole numbers 1–122, ~log-normal, within-auction correlation 0.85–0.89, B sk
   -c ad_auctions_cz.css ad_auctions_cz.md` to HTML, then printed with headless Chromium. The PDF is
   git-ignored like the other build outputs.
 - Next step (proposed): the user reads the Czech PDF and sends the zip.
+
+### Session 7, closing
+- Done: `README.md` (results, repo layout, how to run, how AI was used); `docs/ai_usage.md` completed
+  for sessions 5–7 (the generated token table is not refreshed: later transcripts overlap).
+- Next step (user): read the Czech PDF, send the zip, prepare for the interview.
