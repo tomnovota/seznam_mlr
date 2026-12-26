@@ -16,7 +16,9 @@ not the aim.
 ## Language
 
 - Work in **English** throughout: code, comments, notebooks, logs and discussion.
-- The submission is also in **English** (user decision, 2026-12-24); no Czech translation.
+- The submission is also in **English** (user decision, 2026-12-24). A Czech report without code,
+  `submission/ad_auctions_cz.md`, mirrors it in case the reviewers prefer Czech (user, 2026-12-26).
+  Keep both in step.
 
 ## Collaboration protocol
 

@@ -269,3 +269,17 @@ whole numbers 1–122, ~log-normal, within-auction correlation 0.85–0.89, B sk
   identical outputs; 46 tests pass.
 - Decisions (user): keep bidder + feature_2 (R25); full minimum price study in 1.3, short in 2.5.
 - Next step (proposed): user review, commit, send the zip.
+
+## 2026-12-26 — Session 7, continued: final rebuild and Czech report
+- Tool / AI: Claude Code (Opus 5.6) in VS Code
+- Done: the user's removal of "What I found most interesting" carried over to
+  `submission/ad_auctions.py`; notebook, HTML and zip rebuilt. New `submission/ad_auctions_cz.md`:
+  Czech report with the same sections, tables and results, without code; plots in
+  `submission/figures/` are taken from the executed notebook (English labels, Czech captions).
+- Checks: the rebuilt notebook has the same results as before; every number in the Czech report was
+  compared with the executed notebook.
+- Decisions (user): add a Czech version, and include it in the zip as a PDF.
+- PDF build: `pandoc -f gfm+tex_math_dollars -t html5 -s --mathml --embed-resources
+  -c ad_auctions_cz.css ad_auctions_cz.md` to HTML, then printed with headless Chromium. The PDF is
+  git-ignored like the other build outputs.
+- Next step (proposed): the user reads the Czech PDF and sends the zip.

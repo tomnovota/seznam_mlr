@@ -35,20 +35,6 @@
 # | 3.2.1 Test predictions | mean click probability A 0.152, B 0.294, C 0.143; all in `part3_test_predictions.csv` |
 # | 3.2.2 Expected revenue, test auctions | 301.5, with a 95 % range of about 140–460 |
 #
-# **What I found most interesting**
-#
-# 1. **Average bids mislead about willingness to pay.** B looks second on average, but only because
-#    it skips cheap auctions. Within the same auction B bids the least per click. Per *impression*
-#    the order reverses and B values the slot most (1.5).
-# 2. **`prob` follows an exact formula**, which can be recovered from the data. It shows that
-#    feature_1 decides who wins and feature_2 only how likely a click is (2.1).
-# 3. **Ranking by online bid costs some revenue and brings many clicks**: 4.9 % less expected
-#    revenue than ranking by bid, for 27 % more expected clicks (2.5).
-# 4. **A losing ad's `click = 0` is not an observation of a visitor.** The model is therefore
-#    trained only on ads that were displayed (3.1).
-# 5. **The test features are on a 10× larger scale than the training ones.** Used as they are, they
-#    give a click probability of 1 for every ad (3.2.1).
-#
 # ## Assumptions
 #
 # The assignment leaves a few cases open. These are my choices:

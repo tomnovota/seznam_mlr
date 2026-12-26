@@ -17,6 +17,7 @@ submission/*.zip
 submission/*.ipynb
 submission/*.html
 submission/*.csv
+submission/*.pdf
 
 # Secrets / local settings
 .env
